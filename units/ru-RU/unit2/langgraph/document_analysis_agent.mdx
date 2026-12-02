@@ -1,0 +1,267 @@
+# Граф для анализа документов
+
+Альфред к вашим услугам. Как доверенный дворецкий мистера Уэйна, я позволил себе записать, как помогаю ему работать с документами. Пока он занят своими… ночными делами, я разбираю и систематизирую его бумаги, графики тренировок и планы питания.
+
+Перед уходом он оставил записку с программой тренировок на неделю. Я взял на себя составление **меню** на завтра.
+
+На будущее создадим систему анализа документов на LangGraph для мистера Уэйна. Она сможет выполнять следующие задачи.
+
+1. Обрабатывать документы в виде изображений.
+2. Извлекать текст с помощью языковых моделей зрения (Vision-Language Models, VLM).
+3. Выполнять расчёты при необходимости. Этот пример покажет, как работают обычные инструменты.
+4. Анализировать содержимое и кратко его пересказывать.
+5. Выполнять конкретные инструкции по работе с документами.
+
+## Рабочий процесс дворецкого
+
+Построим рабочий процесс по следующей схеме.
+
+![Схема анализа документов дворецким](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit2/LangGraph/alfred_flow.png)
+
+> [!TIP]
+> Код из этой главы можно запустить в Google Colab в <a href="https://huggingface.co/agents-course/notebooks/blob/main/unit2/langgraph/agent.ipynb" target="_blank">этом блокноте</a>.
+
+## Настраиваем окружение
+
+```python
+%pip install langgraph langchain_openai langchain_core
+```
+Затем импортируем нужные модули.
+```python
+import base64
+from typing import List, TypedDict, Annotated, Optional
+from langchain_openai import ChatOpenAI
+from langchain_core.messages import AnyMessage, SystemMessage, HumanMessage
+from langgraph.graph.message import add_messages
+from langgraph.graph import START, StateGraph
+from langgraph.prebuilt import ToolNode, tools_condition
+from IPython.display import Image, display
+```
+
+## Определяем состояние агента
+
+Это состояние устроено немного сложнее, чем в предыдущих примерах.
+`AnyMessage` — класс сообщений из LangChain. Оператор `add_messages` дописывает новое сообщение в историю, сохраняя уже записанные сообщения.
+
+В LangGraph такие операторы задают, как объединять текущее состояние и обновления его полей.
+
+```python
+class AgentState(TypedDict):
+    # Переданный документ
+    input_file: Optional[str]  # Содержит путь к файлу (PDF или PNG)
+    messages: Annotated[list[AnyMessage], add_messages]
+```
+
+## Готовим инструменты
+
+```python
+vision_llm = ChatOpenAI(model="gpt-4o")
+
+def extract_text(img_path: str) -> str:
+    """
+    Extract text from an image file using a multimodal model.
+
+    Master Wayne often leaves notes with his training regimen or meal plans.
+    This allows me to properly analyze the contents.
+    """
+    all_text = ""
+    try:
+        # Читаем изображение и кодируем его в Base64
+        with open(img_path, "rb") as image_file:
+            image_bytes = image_file.read()
+
+        image_base64 = base64.b64encode(image_bytes).decode("utf-8")
+
+        # Готовим промпт с изображением в Base64
+        message = [
+            HumanMessage(
+                content=[
+                    {
+                        "type": "text",
+                        "text": (
+                            "Extract all the text from this image. "
+                            "Return only the extracted text, no explanations."
+                        ),
+                    },
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": f"data:image/png;base64,{image_base64}"
+                        },
+                    },
+                ]
+            )
+        ]
+
+        # Вызываем модель, которая умеет работать с изображениями
+        response = vision_llm.invoke(message)
+
+        # Добавляем извлечённый текст
+        all_text += response.content + "\n\n"
+
+        return all_text.strip()
+    except Exception as e:
+        # Дворецкий должен уметь обрабатывать ошибки
+        error_msg = f"Error extracting text: {str(e)}"
+        print(error_msg)
+        return ""
+
+def divide(a: int, b: int) -> float:
+    """Divide a and b - for Master Wayne's occasional calculations."""
+    return a / b
+
+# Добавляем дворецкому инструменты
+tools = [
+    divide,
+    extract_text
+]
+
+llm = ChatOpenAI(model="gpt-4o")
+llm_with_tools = llm.bind_tools(tools, parallel_tool_calls=False)
+```
+
+## Узлы графа
+
+```python
+def assistant(state: AgentState):
+    # Системное сообщение
+    textual_description_of_tool="""
+extract_text(img_path: str) -> str:
+    Extract text from an image file using a multimodal model.
+
+    Args:
+        img_path: A local image file path (strings).
+
+    Returns:
+        A single string containing the concatenated text extracted from each image.
+divide(a: int, b: int) -> float:
+    Divide a and b
+"""
+    image=state["input_file"]
+    sys_msg = SystemMessage(content=f"You are a helpful butler named Alfred that serves Mr. Wayne and Batman. You can analyse documents and run computations with provided tools:\n{textual_description_of_tool} \n You have access to some optional images. Currently the loaded image is: {image}")
+
+    return {
+        "messages": [llm_with_tools.invoke([sys_msg] + state["messages"])],
+        "input_file": state["input_file"]
+    }
+```
+
+## Цикл ReAct. Как я помогаю мистеру Уэйну
+
+Позвольте объяснить, как работает этот агент. В его основе цикл ReAct — рассуждение, действие и наблюдение (Reason–Act–Observe).
+
+1. **Рассуждаю** над документами и запросами мистера Уэйна.
+2. **Действую** с помощью подходящих инструментов.
+3. **Наблюдаю** за результатами.
+4. При необходимости **повторяю цикл**, пока не выполню запрос.
+
+Так можно реализовать простого агента с помощью LangGraph.
+
+```python
+# Создаём граф
+builder = StateGraph(AgentState)
+
+# Определяем узлы, которые выполняют работу
+builder.add_node("assistant", assistant)
+builder.add_node("tools", ToolNode(tools))
+
+# Определяем рёбра, которые задают порядок выполнения
+builder.add_edge(START, "assistant")
+builder.add_conditional_edges(
+    "assistant",
+    # Если последнее сообщение содержит вызов инструмента, переходим к инструментам
+    # В остальных случаях возвращаем ответ сразу
+    tools_condition,
+)
+builder.add_edge("tools", "assistant")
+react_graph = builder.compile()
+
+# Выводим сообщения, чтобы проследить ход работы дворецкого
+display(Image(react_graph.get_graph(xray=True).draw_mermaid_png()))
+```
+
+Определяем узел `tools` со списком инструментов. Узел `assistant` вызывает модель с подключёнными инструментами.
+Создаём граф с узлами `assistant` и `tools`.
+
+Добавляем ребро `tools_condition`, которое ведёт к `End` или к `tools` в зависимости от того, вызвал ли `assistant` инструмент.
+
+Добавим ещё один переход.
+
+Соединяем узел `tools` с узлом `assistant` обратным ребром. Получается цикл.
+
+- После выполнения узла `assistant` условие `tools_condition` проверяет, вернула ли модель вызов инструмента.
+- Если модель вызвала инструмент, выполнение переходит к узлу `tools`.
+- После узла `tools` выполнение возвращается к узлу `assistant`.
+- Цикл продолжается, пока модель вызывает инструменты.
+- Если модель вернула ответ без вызова инструмента, граф переходит к END и завершает выполнение.
+
+![Схема цикла ReAct](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit2/LangGraph/Agent.png)
+
+## Дворецкий за работой
+
+### Пример 1. Простые вычисления
+
+Посмотрим на простой пример вызова инструмента агентом в LangGraph.
+
+```python
+messages = [HumanMessage(content="Divide 6790 by 5")]
+messages = react_graph.invoke({"messages": messages, "input_file": None})
+
+# Выводим сообщения
+for m in messages['messages']:
+    m.pretty_print()
+```
+
+Диалог будет выглядеть так.
+
+```
+Human: Divide 6790 by 5
+
+AI Tool Call: divide(a=6790, b=5)
+
+Tool Response: 1358.0
+
+Alfred: The result of dividing 6790 by 5 is 1358.0.
+```
+
+### Пример 2. Анализ плана тренировок мистера Уэйна
+
+Мистер Уэйн оставил записи о тренировках и питании.
+
+```python
+messages = [HumanMessage(content="According to the note provided by Mr. Wayne in the provided images. What's the list of items I should buy for the dinner menu?")]
+messages = react_graph.invoke({"messages": messages, "input_file": "Batman_training_and_meals.png"})
+```
+
+Взаимодействие с агентом будет выглядеть так.
+
+```
+Human: According to the note provided by Mr. Wayne in the provided images. What's the list of items I should buy for the dinner menu?
+
+AI Tool Call: extract_text(img_path="Batman_training_and_meals.png")
+
+Tool Response: [Extracted text with training schedule and menu details]
+
+Alfred: For the dinner menu, you should buy the following items:
+
+1. Grass-fed local sirloin steak
+2. Organic spinach
+3. Piquillo peppers
+4. Potatoes (for oven-baked golden herb potato)
+5. Fish oil (2 grams)
+
+Ensure the steak is grass-fed and the spinach and peppers are organic for the best quality meal.
+```
+
+## Что учесть при разработке
+
+Если вы захотите создать своего дворецкого для анализа документов, учтите несколько моментов.
+
+1. **Определите инструменты с понятным назначением** для конкретных задач по работе с документами.
+2. **Храните состояние**, чтобы сохранять контекст между вызовами инструментов.
+3. **Предусмотрите обработку ошибок** инструментов.
+4. **Сохраняйте историю взаимодействий** с помощью оператора `add_messages`.
+
+С этими принципами вы сможете организовать анализ документов на уровне поместья Уэйнов.
+
+*Надеюсь, объяснение было понятным. А теперь, с вашего позволения, мне нужно погладить плащ мистера Уэйна перед его ночными делами.*

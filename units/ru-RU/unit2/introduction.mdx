@@ -1,0 +1,40 @@
+# Введение во фреймворки для ИИ-агентов
+
+<img src="https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit2/thumbnail.jpg" alt="Обложка раздела 2"/>
+
+Добро пожаловать во второй раздел! Здесь мы **познакомимся с фреймворками для разработки приложений на основе ИИ-агентов**.
+
+В этом разделе мы изучим три фреймворка.
+
+- Раздел 2.1 — [smolagents](https://huggingface.co/docs/smolagents/en/index)
+- Раздел 2.2 — [LlamaIndex](https://www.llamaindex.ai/)
+- Раздел 2.3 — [LangGraph](https://www.langchain.com/langgraph)
+
+Погружаемся! 🕵
+
+## Когда нужен фреймворк для агентов
+
+**Для приложений на основе LLM фреймворк для агентов нужен не всегда.** Он позволяет гибко выстраивать рабочий процесс под конкретную задачу.
+
+Иногда **запрос пользователя можно выполнить по заранее заданному рабочему процессу**. Например, цепочку промптов можно написать обычным кодом. Так разработчик **полностью контролирует систему и понимает её работу без дополнительных абстракций**.
+
+Когда рабочий процесс усложняется, например LLM вызывает функции или несколько агентов работают вместе, абстракции фреймворка становятся полезны.
+
+С учётом этого можно выделить несколько компонентов.
+
+* *Движок LLM*, на котором работает система.
+* *Список инструментов*, доступных агенту.
+* *Парсер*, который извлекает вызовы инструментов из ответа LLM.
+* *Системный промпт*, согласованный с парсером.
+* *Система памяти*.
+* *Логирование ошибок и повторные попытки* для обработки ошибок LLM.
+
+Мы посмотрим, как эти задачи решают `smolagents`, `LlamaIndex` и `LangGraph`.
+
+## Разделы курса о фреймворках для агентов
+
+| Фреймворк | Описание | Автор раздела |
+|------------|----------------|----------------|
+| [smolagents](./smolagents/introduction) | Фреймворк для агентов от Hugging Face. | Sergio Paniego — [HF](https://huggingface.co/sergiopaniego) — [X](https://x.com/sergiopaniego) — [LinkedIn](https://www.linkedin.com/in/sergio-paniego-blanco) |
+| [LlamaIndex](./llama-index/introduction) | Набор инструментов для полного цикла разработки и развёртывания ИИ-агентов, использующих дополнительный контекст. | David Berenstein — [HF](https://huggingface.co/davidberenstein1957) — [X](https://x.com/davidberenstei) — [LinkedIn](https://www.linkedin.com/in/davidberenstein) |
+| [LangGraph](./langgraph/introduction) | Фреймворк для оркестрации агентов с сохранением состояния. | Joffrey THOMAS — [HF](https://huggingface.co/Jofthomas) — [X](https://x.com/Jthmas404) — [LinkedIn](https://www.linkedin.com/in/joffrey-thomas) |

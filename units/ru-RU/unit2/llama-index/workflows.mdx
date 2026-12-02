@@ -1,0 +1,280 @@
+# Создаём агентные рабочие процессы в LlamaIndex
+
+Рабочий процесс в LlamaIndex позволяет организовать код в отдельные шаги и управлять порядком их выполнения.
+
+Мы определяем шаги, которые запускаются при получении событий. Каждый шаг может отправить событие и тем самым запустить следующий шаг.
+На схеме Альфред выполняет задачу RAG с помощью рабочего процесса LlamaIndex.
+
+![Схема рабочего процесса](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit2/llama-index/workflows.png)
+
+**Рабочие процессы дают несколько преимуществ.**
+
+- Код разбит на отдельные шаги.
+- Событийная архитектура позволяет гибко управлять порядком шагов.
+- Данные передаются между шагами с контролем типов.
+- Состояние можно хранить и обновлять встроенными средствами.
+- Поддерживаются простые и сложные способы взаимодействия агентов.
+
+**Агенты могут действовать автономно, а разработчик контролирует рабочий процесс в целом.**
+
+Создадим свой рабочий процесс.
+
+## Создаём рабочие процессы
+
+> [!TIP]
+> Код из этой главы можно запустить в Google Colab в <a href="https://huggingface.co/agents-course/notebooks/blob/main/unit2/llama-index/workflows.ipynb" target="_blank">этом блокноте</a>.
+
+### Рабочий процесс из одного шага
+
+<details>
+<summary>Установите пакет Workflow</summary>
+Как и в <a href="./llama-hub">главе о LlamaHub</a>, установим нужный пакет. Для Workflow выполните следующую команду.
+
+```python
+pip install llama-index-utils-workflow
+```
+</details>
+
+Для рабочего процесса из одного шага создадим класс, который наследуется от `Workflow`, и пометим его методы декоратором `@step`.
+Добавим `StartEvent` и `StopEvent`. Эти специальные события обозначают начало и конец рабочего процесса.
+
+```python
+from llama_index.core.workflow import StartEvent, StopEvent, Workflow, step
+
+class MyWorkflow(Workflow):
+    @step
+    async def my_step(self, ev: StartEvent) -> StopEvent:
+        # Здесь выполняется логика шага
+        return StopEvent(result="Hello, world!")
+
+
+w = MyWorkflow(timeout=10, verbose=False)
+result = await w.run()
+```
+
+Теперь рабочий процесс можно запустить методом `w.run()`.
+
+### Связываем несколько шагов
+
+Чтобы связать несколько шагов, **создадим собственные события для передачи данных между ними**.
+Добавим `Event`. Оно передаёт результат первого шага на вход второму.
+
+```python
+from llama_index.core.workflow import Event
+
+class ProcessingEvent(Event):
+    intermediate_result: str
+
+class MultiStepWorkflow(Workflow):
+    @step
+    async def step_one(self, ev: StartEvent) -> ProcessingEvent:
+        # Обрабатываем исходные данные
+        return ProcessingEvent(intermediate_result="Step 1 complete")
+
+    @step
+    async def step_two(self, ev: ProcessingEvent) -> StopEvent:
+        # Используем промежуточный результат
+        final_result = f"Finished processing: {ev.intermediate_result}"
+        return StopEvent(result=final_result)
+
+w = MultiStepWorkflow(timeout=10, verbose=False)
+result = await w.run()
+result
+```
+
+Аннотации типов позволяют фреймворку правильно вызывать шаги. Усложним пример.
+
+### Циклы и ветвления
+
+Аннотации типов позволяют описывать ветвления, циклы и объединение ветвей в сложных рабочих процессах.
+
+Покажем, **как создать цикл**, используя оператор объединения типов `|`.
+В примере ниже `LoopEvent` может быть и входом, и результатом шага.
+
+```python
+from llama_index.core.workflow import Event
+import random
+
+
+class ProcessingEvent(Event):
+    intermediate_result: str
+
+
+class LoopEvent(Event):
+    loop_output: str
+
+
+class MultiStepWorkflow(Workflow):
+    @step
+    async def step_one(self, ev: StartEvent | LoopEvent) -> ProcessingEvent | LoopEvent:
+        if random.randint(0, 1) == 0:
+            print("Bad thing happened")
+            return LoopEvent(loop_output="Back to step one.")
+        else:
+            print("Good thing happened")
+            return ProcessingEvent(intermediate_result="First step complete.")
+
+    @step
+    async def step_two(self, ev: ProcessingEvent) -> StopEvent:
+        # Используем промежуточный результат
+        final_result = f"Finished processing: {ev.intermediate_result}"
+        return StopEvent(result=final_result)
+
+
+w = MultiStepWorkflow(verbose=False)
+result = await w.run()
+result
+```
+
+### Визуализируем рабочий процесс
+
+Функция `draw_all_possible_flows` строит диаграмму рабочего процесса и сохраняет её в HTML-файл.
+
+```python
+from llama_index.utils.workflow import draw_all_possible_flows
+
+w = ... # Определено в предыдущей главе
+draw_all_possible_flows(w, "flow.html")
+```
+
+![Диаграмма рабочего процесса](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit2/llama-index/workflow-draw.png)
+
+Осталось разобрать, как добавить состояние в рабочий процесс.
+
+### Управление состоянием
+
+Общее состояние полезно, когда нужно отслеживать ход рабочего процесса и давать всем шагам доступ к одним и тем же данным.
+Для этого укажем `Context` как тип параметра в функции шага.
+
+```python
+from llama_index.core.workflow import Context, StartEvent, StopEvent
+
+
+@step
+async def query(self, ctx: Context, ev: StartEvent) -> StopEvent:
+    # Сохраняем запрос в контексте
+    await ctx.store.set("query", "What is the capital of France?")
+
+    # Используем контекст и событие
+    val = ...
+
+    # Читаем запрос из контекста
+    query = await ctx.store.get("query")
+
+    return StopEvent(result=val)
+```
+
+Теперь вы умеете создавать базовые рабочие процессы в LlamaIndex.
+
+> [!TIP]
+> Подробнее о рабочих процессах читайте в <a href="https://docs.llamaindex.ai/en/stable/understanding/workflows/">документации LlamaIndex</a>.
+
+Рабочие процессы можно строить и с помощью класса `AgentWorkflow`. Посмотрим, как использовать его для нескольких агентов.
+
+## Рабочие процессы с несколькими агентами
+
+С помощью **класса `AgentWorkflow` можно создать мультиагентный рабочий процесс**.
+`AgentWorkflow` объединяет одного или нескольких агентов. Они могут сотрудничать и передавать задачи друг другу в зависимости от специализации.
+Это позволяет строить системы, где разные агенты отвечают за разные части задачи.
+В этом примере классы агентов импортируются из `llama_index.core.agent.workflow`. В предыдущих примерах мы импортировали их из `llama_index.core.agent`.
+В конструкторе `AgentWorkflow` нужно указать одного из агентов как корневого.
+Сообщение пользователя сначала получает корневой агент.
+
+Каждый агент может выполнить одно из следующих действий.
+
+- Обработать запрос своими инструментами.
+- Передать запрос другому агенту, который лучше справится с задачей.
+- Вернуть ответ пользователю.
+
+Создадим рабочий процесс с несколькими агентами.
+
+```python
+from llama_index.core.agent.workflow import AgentWorkflow, ReActAgent
+from llama_index.llms.huggingface_api import HuggingFaceInferenceAPI
+
+# Определяем инструменты
+def add(a: int, b: int) -> int:
+    """Add two numbers."""
+    return a + b
+
+def multiply(a: int, b: int) -> int:
+    """Multiply two numbers."""
+    return a * b
+
+llm = HuggingFaceInferenceAPI(model_name="Qwen/Qwen2.5-Coder-32B-Instruct")
+
+# Функции можно передать напрямую, без FunctionTool. Имя и описание извлекаются из функции и её строки документации.
+multiply_agent = ReActAgent(
+    name="multiply_agent",
+    description="Is able to multiply two integers",
+    system_prompt="A helpful assistant that can use a tool to multiply numbers.",
+    tools=[multiply],
+    llm=llm,
+)
+
+addition_agent = ReActAgent(
+    name="add_agent",
+    description="Is able to add two integers",
+    system_prompt="A helpful assistant that can use a tool to add numbers.",
+    tools=[add],
+    llm=llm,
+)
+
+# Создаём рабочий процесс
+workflow = AgentWorkflow(
+    agents=[multiply_agent, addition_agent],
+    root_agent="multiply_agent",
+)
+
+# Запускаем систему
+response = await workflow.run(user_msg="Can you add 5 and 3?")
+```
+
+Инструменты агентов могут менять состояние рабочего процесса. Перед запуском можно передать начальное состояние в виде словаря, доступного всем агентам.
+Состояние хранится в контексте рабочего процесса по ключу state. Оно подставляется в state_prompt, который дополняет каждое новое сообщение пользователя.
+
+Изменим предыдущий пример и добавим счётчик вызовов функций.
+
+```python
+from llama_index.core.workflow import Context
+
+# Определяем инструменты
+async def add(ctx: Context, a: int, b: int) -> int:
+    """Add two numbers."""
+    # Обновляем счётчик
+    cur_state = await ctx.store.get("state")
+    cur_state["num_fn_calls"] += 1
+    await ctx.store.set("state", cur_state)
+
+    return a + b
+
+async def multiply(ctx: Context, a: int, b: int) -> int:
+    """Multiply two numbers."""
+    # Обновляем счётчик
+    cur_state = await ctx.store.get("state")
+    cur_state["num_fn_calls"] += 1
+    await ctx.store.set("state", cur_state)
+
+    return a * b
+
+...
+
+workflow = AgentWorkflow(
+    agents=[multiply_agent, addition_agent],
+    root_agent="multiply_agent",
+    initial_state={"num_fn_calls": 0},
+    state_prompt="Current state: {state}. User message: {msg}",
+)
+
+# Запускаем рабочий процесс с контекстом
+ctx = Context(workflow)
+response = await workflow.run(user_msg="Can you add 5 and 3?", ctx=ctx)
+
+# Извлекаем и проверяем состояние
+state = await ctx.store.get("state")
+print(state["num_fn_calls"])
+```
+
+Поздравляем! Вы изучили основы работы с агентами в LlamaIndex. 🎉
+
+Закрепим знания в последнем тесте. 🚀
