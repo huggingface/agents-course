@@ -5,7 +5,7 @@
 В этом ему помогают компоненты LlamaIndex.
 
 В LlamaIndex много компонентов. **В этой главе мы сосредоточимся на `QueryEngine`.**
-Этот компонент можно использовать в агенте как инструмент для генерации с дополнением результатов поиска (Retrieval-Augmented Generation, RAG).
+Этот компонент можно использовать в агенте как инструмент для генерации ответа с опорой на результаты поиска (Retrieval-Augmented Generation, RAG).
 
 Зачем нужен RAG? LLM обучаются на больших объёмах данных и получают знания по самым разным темам.
 При этом в обучающих данных может не быть актуальных сведений именно по вашей задаче.
@@ -198,8 +198,7 @@ query_engine.query("What is the meaning of life?")
 ```python
 from llama_index.core.evaluation import FaithfulnessEvaluator
 
-query_engine = # Из предыдущей главы
-llm = # Из предыдущей главы
+# Используем query_engine и llm из примера выше.
 
 # Выполняем запрос к индексу
 evaluator = FaithfulnessEvaluator(llm=llm)
