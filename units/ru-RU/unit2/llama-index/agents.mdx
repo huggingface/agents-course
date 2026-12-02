@@ -1,0 +1,161 @@
+# Работа с агентами в LlamaIndex
+
+Помните Альфреда, нашего агента-дворецкого? Теперь добавим ему новые возможности.
+Мы уже знаем, какие инструменты есть в LlamaIndex, и можем подключить их к Альфреду.
+
+Сначала вспомним, как работает такой агент.
+В разделе 1 мы дали определение.
+
+> Агент — система, которая использует модель ИИ для взаимодействия с окружением и достижения заданной пользователем цели. Для решения задач агент рассуждает, планирует и выполняет действия, часто с помощью внешних инструментов.
+
+LlamaIndex поддерживает **три основных типа агентов с возможностью рассуждения**.
+
+![Типы агентов](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit2/llama-index/agents.png)
+
+1. **Агенты с вызовом функций** работают с моделями, которые умеют вызывать функции.
+2. **Агенты ReAct** работают с любой моделью, у которой есть интерфейс чата или дополнения текста. Они подходят для сложных задач на рассуждение.
+3. **Агенты с расширенной логикой** используют более сложные методы для решения задач и управления рабочими процессами.
+
+> [!TIP]
+> Подробнее о расширенных возможностях агентов читайте в <a href="https://github.com/run-llama/llama_index/blob/main/llama-index-core/llama_index/core/agent/workflow/base_agent.py">документации BaseWorkflowAgent</a>.
+
+## Инициализируем агентов
+
+> [!TIP]
+> Код из этой главы можно запустить в Google Colab в <a href="https://huggingface.co/agents-course/notebooks/blob/main/unit2/llama-index/agents.ipynb" target="_blank">этом блокноте</a>.
+
+Чтобы создать агента, передадим ему **набор функций или инструментов, которые определяют его возможности**.
+Создадим агента с несколькими простыми инструментами. На момент написания главы агент автоматически использует API вызова функций, если оно доступно, или стандартный цикл ReAct.
+
+Поддержка API вызова инструментов и функций появилась в LLM сравнительно недавно. Модель формирует вызовы на основе переданных схем, поэтому описывать формат вызова специальным промптом не требуется.
+
+Агенты ReAct тоже справляются со сложными задачами на рассуждение и работают с любой LLM, поддерживающей чат или дополнение текста. Они дают более подробный вывод, в котором видно, почему агент выбрал те или иные действия.
+
+```python
+from llama_index.llms.huggingface_api import HuggingFaceInferenceAPI
+from llama_index.core.agent.workflow import AgentWorkflow
+from llama_index.core.tools import FunctionTool
+
+# Определяем инструмент. Аннотации типов, имя функции и строка документации попадут в схему.
+def multiply(a: int, b: int) -> int:
+    """Multiplies two integers and returns the resulting integer"""
+    return a * b
+
+# Инициализируем LLM
+llm = HuggingFaceInferenceAPI(model_name="Qwen/Qwen2.5-Coder-32B-Instruct")
+
+# Инициализируем агента
+agent = AgentWorkflow.from_tools_or_functions(
+    [FunctionTool.from_defaults(multiply)],
+    llm=llm
+)
+```
+
+**По умолчанию агенты не сохраняют состояние.** Чтобы помнить предыдущие взаимодействия, можно передать объект `Context`.
+Он пригодится, например, чат-боту, которому нужен контекст нескольких сообщений, или менеджеру задач, который отслеживает ход работы.
+
+```python
+# Без сохранения состояния
+response = await agent.run("What is 2 times 2?")
+
+# С сохранением состояния
+from llama_index.core.workflow import Context
+
+ctx = Context(agent)
+
+response = await agent.run("My name is Bob.", ctx=ctx)
+response = await agent.run("What was my name again?", ctx=ctx)
+```
+
+Агенты в `LlamaIndex` работают асинхронно, поэтому их вызовы используют оператор `await` в Python. Если вы ещё не работали с асинхронным кодом или хотите освежить знания, прочитайте [руководство по асинхронному Python](https://docs.llamaindex.ai/en/stable/getting_started/async_python/).
+
+Теперь посмотрим, как подключать к агентам более сложные инструменты.
+
+## Создаём RAG-агентов с QueryEngineTool
+
+**Агентный RAG позволяет отвечать на вопросы по вашим данным.** Альфреду можно передать несколько инструментов, которые помогут ему отвечать на такие вопросы.
+Альфред сам решает, нужно ли обращаться к документам или лучше использовать другой инструмент или рабочий процесс.
+
+![Агентный RAG](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit2/llama-index/agentic-rag.png)
+
+Объект `QueryEngine` можно **обернуть в инструмент** и передать агенту.
+При этом важно **указать имя и описание инструмента**. LLM использует эти сведения, чтобы правильно его применять.
+Подключим `QueryEngineTool` на основе `QueryEngine`, который создали в [главе о компонентах](components).
+
+```python
+from llama_index.core.tools import QueryEngineTool
+
+query_engine = index.as_query_engine(llm=llm, similarity_top_k=3) # Как показано в главе «Что такое компоненты в LlamaIndex?»
+
+query_engine_tool = QueryEngineTool.from_defaults(
+    query_engine=query_engine,
+    name="name",
+    description="a specific description",
+    return_direct=False,
+)
+query_engine_agent = AgentWorkflow.from_tools_or_functions(
+    [query_engine_tool],
+    llm=llm,
+    system_prompt="You are a helpful assistant that has access to a database containing persona descriptions. "
+)
+```
+
+## Создаём мультиагентные системы
+
+Класс `AgentWorkflow` поддерживает мультиагентные системы. Каждому агенту задаются имя и описание. В каждый момент запрос обрабатывает один агент, который при необходимости может передать управление другому.
+
+Если у каждого агента узкая зона ответственности, это может повысить точность ответов на запросы пользователя.
+
+В более сложных сценариях **агенты LlamaIndex могут выступать инструментами для других агентов**.
+
+```python
+from llama_index.core.agent.workflow import (
+    AgentWorkflow,
+    FunctionAgent,
+    ReActAgent,
+)
+
+# Определяем инструменты
+def add(a: int, b: int) -> int:
+    """Add two numbers."""
+    return a + b
+
+
+def subtract(a: int, b: int) -> int:
+    """Subtract two numbers."""
+    return a - b
+
+
+# Создаём конфигурации агентов
+# Здесь можно использовать FunctionAgent или ReActAgent.
+# FunctionAgent работает с LLM, у которых есть API вызова функций.
+# ReActAgent работает с любой LLM.
+calculator_agent = ReActAgent(
+    name="calculator",
+    description="Performs basic arithmetic operations",
+    system_prompt="You are a calculator assistant. Use your tools for any math operation.",
+    tools=[add, subtract],
+    llm=llm,
+)
+
+query_agent = ReActAgent(
+    name="info_lookup",
+    description="Looks up information about XYZ",
+    system_prompt="Use your tool to query a RAG system to answer information about XYZ",
+    tools=[query_engine_tool],
+    llm=llm
+)
+
+# Создаём и запускаем рабочий процесс
+agent = AgentWorkflow(
+    agents=[calculator_agent, query_agent], root_agent="calculator"
+)
+
+# Запускаем систему
+response = await agent.run(user_msg="Can you add 5 and 3?")
+```
+
+> [!TIP]
+> Подробнее об агентах и инструментах читайте во <a href="https://docs.llamaindex.ai/en/stable/examples/agent/agent_workflow_basic/">введении в AgentWorkflow</a> и в <a href="https://docs.llamaindex.ai/en/stable/understanding/agent/">руководстве по агентам</a>. Там разобраны потоковая выдача, сериализация контекста и участие человека в рабочем процессе.
+
+Теперь, когда мы знаем основы работы с агентами и инструментами, разберём, **как создавать настраиваемые рабочие процессы в LlamaIndex**.

@@ -1,0 +1,246 @@
+# Что такое компоненты в LlamaIndex?
+
+Помните Альфреда, агента-дворецкого из раздела 1?
+Чтобы помогать нам, Альфреду нужно понимать запросы и **подготавливать, находить и использовать сведения для решения задач**.
+В этом ему помогают компоненты LlamaIndex.
+
+В LlamaIndex много компонентов. **В этой главе мы сосредоточимся на `QueryEngine`.**
+Этот компонент можно использовать в агенте как инструмент для генерации ответа с опорой на результаты поиска (Retrieval-Augmented Generation, RAG).
+
+Зачем нужен RAG? LLM обучаются на больших объёмах данных и получают знания по самым разным темам.
+При этом в обучающих данных может не быть актуальных сведений именно по вашей задаче.
+RAG находит подходящие сведения в ваших данных и передаёт их языковой модели.
+
+![Схема поиска данных и генерации ответа в RAG](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit2/llama-index/rag.png)
+
+Представим, как этим воспользуется Альфред.
+
+1. Вы просите его помочь с организацией званого ужина.
+2. Альфреду нужно проверить ваш календарь, учесть предпочтения в еде и найти удачные меню прошлых мероприятий.
+3. С помощью `QueryEngine` Альфред находит эти сведения и использует их при подготовке ужина.
+
+Поэтому `QueryEngine` — **один из ключевых компонентов для построения агентных рабочих процессов с RAG** в LlamaIndex.
+Как и Альфреду, который ищет сведения о вашем доме, любому агенту нужен способ находить и понимать нужные данные.
+Такую возможность даёт `QueryEngine`.
+
+Разберём компоненты подробнее и посмотрим, **как объединить их в пайплайн RAG**.
+
+## Собираем пайплайн RAG из компонентов
+
+> [!TIP]
+> Код из этой главы можно запустить в Google Colab в <a href="https://huggingface.co/agents-course/notebooks/blob/main/unit2/llama-index/components.ipynb" target="_blank">этом блокноте</a>.
+
+Пайплайн RAG состоит из пяти основных этапов. Они также войдут в состав большинства более сложных приложений, которые вы будете разрабатывать.
+
+1. **Загрузка.** Переносим данные из исходных систем в рабочий процесс. Источниками могут быть текстовые файлы, PDF, сайты, базы данных или API. Для них в LlamaHub есть сотни интеграций.
+2. **Индексирование.** Создаём структуру данных для поиска. При работе с LLM обычно строят эмбеддинги — векторы, которые численно представляют смысл данных. Также можно индексировать метаданные, чтобы точнее находить сведения по их свойствам.
+3. **Хранение.** Сохраняем индекс и метаданные, чтобы не строить индекс заново при каждом запуске.
+4. **Выполнение запросов.** Для выбранного способа индексирования можно использовать LLM и структуры данных LlamaIndex по-разному, например через подзапросы, многошаговый поиск или гибридные стратегии.
+5. **Оценка.** Проверяем, насколько хорошо работает пайплайн после изменений и в сравнении с другими подходами. Оценка даёт объективные показатели точности, соответствия ответов источникам и скорости.
+
+Посмотрим, какие компоненты нужны для каждого этапа.
+
+### Загружаем документы и строим эмбеддинги
+
+LlamaIndex работает с вашими данными. **Сначала их нужно загрузить.**
+Для этого есть три основных способа.
+
+1. `SimpleDirectoryReader` — встроенный загрузчик файлов разных форматов из локального каталога.
+2. `LlamaParse` — LlamaParse, официальный инструмент LlamaIndex для разбора PDF, доступный через управляемый API.
+3. `LlamaHub` — каталог из сотен библиотек для загрузки данных из разных источников.
+
+> [!TIP]
+> Для более сложных источников данных изучите загрузчики из <a href="https://docs.llamaindex.ai/en/stable/module_guides/loading/connector/">LlamaHub</a> и парсер <a href="https://github.com/run-llama/llama_cloud_services/blob/main/parse.md">LlamaParse</a>.
+
+**Самый простой способ загрузить данные — использовать `SimpleDirectoryReader`.**
+Этот компонент считывает файлы разных форматов из каталога и преобразует их в объекты `Document`, с которыми работает LlamaIndex.
+Посмотрим, как загрузить данные из каталога с помощью `SimpleDirectoryReader`.
+
+```python
+from llama_index.core import SimpleDirectoryReader
+
+reader = SimpleDirectoryReader(input_dir="path/to/directory")
+documents = reader.load_data()
+```
+
+После загрузки разделим документы на фрагменты, представленные объектами `Node`.
+`Node` — фрагмент текста исходного документа. Агенту проще работать с такими фрагментами, при этом они сохраняют ссылки на исходный объект `Document`.
+
+`IngestionPipeline` создаёт узлы с помощью двух преобразований.
+1. `SentenceSplitter` делит документ на фрагменты по границам предложений.
+2. `HuggingFaceEmbedding` преобразует фрагменты в эмбеддинги. Эти векторы представляют смысл текста в форме, удобной для обработки моделью.
+
+После этих преобразований документы легче искать и анализировать.
+
+```python
+from llama_index.core import Document
+from llama_index.embeddings.huggingface import HuggingFaceEmbedding
+from llama_index.core.node_parser import SentenceSplitter
+from llama_index.core.ingestion import IngestionPipeline
+
+# Создаём пайплайн с преобразованиями
+pipeline = IngestionPipeline(
+    transformations=[
+        SentenceSplitter(chunk_overlap=0),
+        HuggingFaceEmbedding(model_name="BAAI/bge-small-en-v1.5"),
+    ]
+)
+
+nodes = await pipeline.arun(documents=[Document.example()])
+```
+
+
+### Храним и индексируем документы
+
+Чтобы искать по объектам `Node`, их нужно проиндексировать. Сначала определим, где будут храниться данные.
+
+Векторное хранилище можно подключить к пайплайну загрузки, чтобы записывать данные сразу в него.
+В этом примере для хранения документов используем `Chroma`.
+
+<details>
+<summary>Установите ChromaDB</summary>
+
+Как и в <a href="./llama-hub">главе о LlamaHub</a>, установим интеграцию. Для векторного хранилища ChromaDB нужна следующая команда.
+
+```bash
+pip install llama-index-vector-stores-chroma
+```
+</details>
+
+```python
+import chromadb
+from llama_index.vector_stores.chroma import ChromaVectorStore
+
+db = chromadb.PersistentClient(path="./alfred_chroma_db")
+chroma_collection = db.get_or_create_collection("alfred")
+vector_store = ChromaVectorStore(chroma_collection=chroma_collection)
+
+pipeline = IngestionPipeline(
+    transformations=[
+        SentenceSplitter(chunk_size=25, chunk_overlap=0),
+        HuggingFaceEmbedding(model_name="BAAI/bge-small-en-v1.5"),
+    ],
+    vector_store=vector_store,
+)
+```
+
+> [!TIP]
+> Обзор векторных хранилищ есть в <a href="https://docs.llamaindex.ai/en/stable/module_guides/storing/vector_stores/">документации LlamaIndex</a>.
+
+
+Векторные эмбеддинги позволяют находить релевантные фрагменты. Для этого запрос и узлы представляются в одном векторном пространстве.
+`VectorStoreIndex` делает это с помощью той же модели эмбеддингов, которую мы использовали при загрузке. Так векторы запроса и данных можно корректно сравнить.
+
+Создадим индекс на основе векторного хранилища и модели эмбеддингов.
+
+```python
+from llama_index.core import VectorStoreIndex
+from llama_index.embeddings.huggingface import HuggingFaceEmbedding
+
+embed_model = HuggingFaceEmbedding(model_name="BAAI/bge-small-en-v1.5")
+index = VectorStoreIndex.from_vector_store(vector_store, embed_model=embed_model)
+```
+
+Данные автоматически сохраняются в объекте `ChromaVectorStore` и в указанном каталоге.
+
+Теперь, когда мы умеем сохранять и загружать индекс, рассмотрим способы выполнения запросов.
+
+### Выполняем запросы к VectorStoreIndex с промптами и LLM
+
+Чтобы обращаться к индексу, нужно получить из него интерфейс запросов. Чаще всего используют один из следующих вариантов.
+
+- `as_retriever` выполняет простой поиск и возвращает список объектов `NodeWithScore` с оценками сходства.
+- `as_query_engine` принимает отдельный вопрос и возвращает текстовый ответ.
+- `as_chat_engine` поддерживает диалог из нескольких сообщений и формирует текстовый ответ на основе истории чата и контекста из индекса.
+
+Мы будем использовать движок запросов, поскольку он чаще применяется в агентных системах.
+Передадим в него LLM, которая будет формировать ответ.
+
+```python
+from llama_index.llms.huggingface_api import HuggingFaceInferenceAPI
+
+llm = HuggingFaceInferenceAPI(model_name="Qwen/Qwen2.5-Coder-32B-Instruct")
+query_engine = index.as_query_engine(
+    llm=llm,
+    response_mode="tree_summarize",
+)
+query_engine.query("What is the meaning of life?")
+# The meaning of life is 42
+```
+
+### Формирование ответа
+
+Движок запросов использует не только LLM, но и `ResponseSynthesizer`, который определяет, как она формирует ответ.
+Это поведение можно настроить. Из готовых вариантов чаще всего используют три стратегии.
+
+- `refine` создаёт ответ, а затем уточняет его, последовательно обрабатывая найденные фрагменты. Каждый узел обрабатывается отдельным вызовом LLM.
+- `compact` (по умолчанию) работает похоже, но перед обработкой объединяет фрагменты. Это уменьшает число вызовов LLM.
+- `tree_summarize` обрабатывает найденные фрагменты по отдельности и объединяет их по дереву, чтобы получить подробный ответ.
+
+> [!TIP]
+> <a href="https://docs.llamaindex.ai/en/stable/module_guides/deploying/query_engine/usage_pattern/#low-level-composition-api">Низкоуровневый API композиции</a> позволяет настраивать каждый шаг обработки запроса под конкретную задачу. Его удобно сочетать с <a href="https://docs.llamaindex.ai/en/stable/module_guides/workflow/">рабочими процессами</a>.
+
+Языковая модель может вести себя непредсказуемо, поэтому полезно **оценивать качество её ответов**.
+
+### Оценка и наблюдаемость
+
+В LlamaIndex есть **встроенные инструменты оценки качества ответов**.
+Они используют LLM, чтобы анализировать ответы по нескольким критериям.
+Рассмотрим три основных инструмента оценки.
+
+- `FaithfulnessEvaluator` проверяет соответствие источнику — можно ли подтвердить ответ переданным контекстом.
+- `AnswerRelevancyEvaluator` проверяет релевантность — отвечает ли текст на поставленный вопрос.
+- `CorrectnessEvaluator` проверяет правильность ответа.
+
+> [!TIP]
+> Подробнее о наблюдаемости и оценке агентов читайте в <a href="https://huggingface.co/learn/agents-course/bonus-unit2/introduction">бонусном разделе 2</a>.
+
+```python
+from llama_index.core.evaluation import FaithfulnessEvaluator
+
+# Используем query_engine и llm из примера выше.
+
+# Выполняем запрос к индексу
+evaluator = FaithfulnessEvaluator(llm=llm)
+response = query_engine.query(
+    "What battles took place in New York City in the American Revolution?"
+)
+eval_result = evaluator.evaluate_response(response=response)
+eval_result.passing
+```
+
+Даже без прямой оценки ответов **наблюдаемость помогает понять, как работает система**.
+Это особенно полезно в сложных рабочих процессах, когда важно знать, как работает каждый компонент.
+
+<details>
+<summary>Установите LlamaTrace</summary>
+
+Как и в <a href="./llama-hub">главе о LlamaHub</a>, установим интеграцию. Для подключения обработчика LlamaTrace от Arize Phoenix выполните следующую команду.
+
+```bash
+pip install -U llama-index-callbacks-arize-phoenix
+```
+
+Укажем ключ API LlamaTrace в переменной окружения `PHOENIX_API_KEY`. Для этого выполните три шага.
+- Создайте аккаунт в [LlamaTrace](https://llamatrace.com/login).
+- Сгенерируйте ключ API в настройках аккаунта.
+- Укажите ключ в коде ниже, чтобы включить трассировку.
+
+</details>
+
+```python
+import llama_index
+import os
+
+PHOENIX_API_KEY = "<PHOENIX_API_KEY>"
+os.environ["OTEL_EXPORTER_OTLP_HEADERS"] = f"api_key={PHOENIX_API_KEY}"
+llama_index.core.set_global_handler(
+    "arize_phoenix",
+    endpoint="https://llamatrace.com/v1/traces"
+)
+```
+
+> [!TIP]
+> Подробнее о компонентах читайте в <a href="https://docs.llamaindex.ai/en/stable/module_guides/">руководствах по компонентам</a> и в <a href="https://docs.llamaindex.ai/en/stable/understanding/rag/">руководстве по RAG</a>.
+
+Мы собрали `QueryEngine` из компонентов. Теперь посмотрим, **как подключить `QueryEngine` к агенту в качестве инструмента**.
