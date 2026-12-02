@@ -4,7 +4,7 @@ In the last section, we learned how we can create Agents from scratch using Pyth
 
 In this tutorial, **you'll create your very first Agent** capable of performing actions such as image generation, web search, time zone checking and much more!
 
-You will also publish your agent **on a Hugging Face Space so you can share it with friends and colleagues**.
+You can publish your agent on a Hugging Face Space or [run it locally](#run-the-agent-locally). Creating a Space for this Gradio template on CPU Basic requires a [paid Hugging Face plan](https://huggingface.co/docs/hub/spaces-overview#creating-a-new-space). The local option uses a model on your computer and needs no Hugging Face token or inference credits.
 
 Let's get started!
 
@@ -48,14 +48,14 @@ After duplicating the Space, you'll need to add your Hugging Face API token so y
 4. Create a secret with the name `HF_TOKEN` and paste your token as the value
 5. Click **Save** to store your token securely
 
-Throughout this lesson, the only file you will need to modify is the (currently incomplete) **"app.py"**. You can see here the [original one in the template](https://huggingface.co/spaces/agents-course/First_agent_template/blob/main/app.py). To find yours, go to your copy of the space, then click the `Files` tab and then on `app.py` in the directory listing.
+You'll build your agent in **`app.py`**. See the [original file in the template](https://huggingface.co/spaces/agents-course/First_agent_template/blob/main/app.py). If you're running locally, open `app.py` in the cloned folder. If you're using a Space, open its **Files** tab and select `app.py`.
 
 Let's break down the code together:
 
 - The file begins with some simple but necessary library imports
 
 ```python
-from smolagents import CodeAgent, DuckDuckGoSearchTool, FinalAnswerTool, InferenceClientModel, load_tool, tool
+from smolagents import CodeAgent, DuckDuckGoSearchTool, HfApiModel, load_tool, tool
 import datetime
 import requests
 import pytz
@@ -109,14 +109,15 @@ To define your tool it is important to:
 
 ### The Agent
 
-It uses [`Qwen/Qwen2.5-Coder-32B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-Coder-32B-Instruct) as the LLM engine. This is a very capable model that we'll access via the serverless API.
+When running on a Space, use a chat model served by [Hugging Face Inference Providers](https://huggingface.co/docs/inference-providers/index), such as [`Qwen/Qwen3.5-9B`](https://huggingface.co/Qwen/Qwen3.5-9B). Hosted inference has [its own credit requirements](https://huggingface.co/docs/inference-providers/pricing). Use `HfApiModel` with the version of `smolagents` pinned in the template.
 
 ```python
 final_answer = FinalAnswerTool()
-model = InferenceClientModel(
+model = HfApiModel(
     max_tokens=2096,
     temperature=0.5,
-    model_id='Qwen/Qwen2.5-Coder-32B-Instruct',
+    model_id='Qwen/Qwen3.5-9B',
+    provider='together',
     custom_role_conversions=None,
 )
 
@@ -139,7 +140,7 @@ agent = CodeAgent(
 GradioUI(agent).launch()
 ```
 
-This Agent still uses the `InferenceClient` we saw in an earlier section behind the **InferenceClientModel** class!
+`HfApiModel` uses the same `InferenceClient` you saw earlier in this unit.
 
 We will give more in-depth examples when we present the framework in Unit 2. For now, you need to focus on **adding new tools to the list of tools** using the `tools` parameter of your Agent.
 
@@ -155,10 +156,10 @@ Storing prompts in a YAML file allows for easy customization and reuse across di
 
 You can check the [Space's file structure](https://huggingface.co/spaces/agents-course/First_agent_template/tree/main) to see where the `prompts.yaml` file is located and how it's organized within the project.
 
-The complete "app.py": 
+Here is the complete `app.py` for a hosted Space:
 
 ```python
-from smolagents import CodeAgent, DuckDuckGoSearchTool, InferenceClientModel, load_tool, tool
+from smolagents import CodeAgent, DuckDuckGoSearchTool, HfApiModel, load_tool, tool
 import datetime
 import requests
 import pytz
@@ -195,10 +196,11 @@ def get_current_time_in_timezone(timezone: str) -> str:
 
 
 final_answer = FinalAnswerTool()
-model = InferenceClientModel(
+model = HfApiModel(
     max_tokens=2096,
     temperature=0.5,
-    model_id='Qwen/Qwen2.5-Coder-32B-Instruct',
+    model_id='Qwen/Qwen3.5-9B',
+    provider='together',
     custom_role_conversions=None,
 )
 
@@ -226,11 +228,43 @@ agent = CodeAgent(
 GradioUI(agent).launch()
 ```
 
-Your **Goal** is to get familiar with the Space and the Agent.
+Your **goal** is to get familiar with the agent and try giving it a tool.
 
 Currently, the agent in the template **does not use any tools, so try to provide it with some of the pre-made ones or even make some new tools yourself!**
 
 We are eagerly waiting for your amazing agents output in the discord channel **#agents-course-showcase**!
+
+## Run the agent locally
+
+Install and start [Ollama](https://ollama.com/download), then download the example model. This is a one-time download of about 2 GB.
+
+```bash
+ollama pull qwen2.5-coder:3b
+```
+
+Clone the starter and install its requirements in a Python 3.12 virtual environment. These activation commands are for macOS and Linux. In Windows Command Prompt, use `py -3.12 -m venv .venv` and `.venv\Scripts\activate.bat` instead.
+
+```bash
+git clone https://huggingface.co/spaces/agents-course/First_agent_template
+cd First_agent_template
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt "gradio>=5.23.1,<6" pytz openai
+```
+
+In `app.py`, replace `HfApiModel` in the import with `OpenAIServerModel`, then replace the `model = ...` block with this configuration. `ollama` is a placeholder required by the client. The requests go to your local Ollama server.
+
+```python
+model = OpenAIServerModel(
+    model_id="qwen2.5-coder:3b",
+    api_base="http://127.0.0.1:11434/v1",
+    api_key="ollama",
+)
+```
+
+Remove the unused `image_generation_tool = load_tool(...)` line for this local exercise. The time-zone tool uses a local Python library. Add `get_current_time_in_timezone` next to `final_answer` in the agent's `tools` list to let the agent call it.
+
+In `Gradio_UI.py`, change `share=True` to `share=False` in `demo.launch(...)` to keep the UI on your computer. Run `python app.py` and open the local URL it prints. Try asking, “What time is it in Tokyo? Use the time-zone tool with `Asia/Tokyo`.”
 
 
 ---
