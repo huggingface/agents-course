@@ -4,7 +4,7 @@ Now that we understand how LLMs work, let's look at **how they structure their g
 
 Just like with ChatGPT, users typically interact with Agents through a chat interface. Therefore, we aim to understand how LLMs manage chats.
 
-> **Q**: But ... When, I'm interacting with ChatGPT/Hugging Chat, I'm having a conversation using chat Messages, not a single prompt sequence
+> **Q**: But ... When I'm interacting with ChatGPT/HuggingChat, I'm having a conversation using chat messages, not a single prompt sequence
 >
 > **A**: That's correct! But this is in fact a UI abstraction. Before being fed into the LLM, all the messages in the conversation are concatenated into a single prompt. The model does not "remember" the conversation: it reads it in full every time.
 
@@ -12,7 +12,7 @@ Up until now, we've discussed prompts as the sequence of tokens fed into the mod
 
 <figure>
 <img src="https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit1/assistant.jpg" alt="Behind models"/>
-<figcaption>We see here the difference between what we see in UI and the prompt fed to the model.
+<figcaption>This illustrates the difference between what users see in the UI and the actual prompt sent to the model.
 </figcaption>
 </figure>
 
@@ -201,7 +201,7 @@ The easiest way to ensure your LLM receives a conversation correctly formatted i
 messages = [
     {"role": "system", "content": "You are an AI assistant with access to various tools."},
     {"role": "user", "content": "Hi !"},
-    {"role": "assistant", "content": "Hi human, what can help you with ?"},
+    {"role": "assistant", "content": "Hi human, what can I help you with?"},
 ]
 ```
 
