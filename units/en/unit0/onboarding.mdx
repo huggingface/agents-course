@@ -64,9 +64,30 @@ You can download the image by clicking 👉 [here](https://huggingface.co/datase
     ollama serve
     ``` 
 
-    If you run into the error "listen tcp 127.0.0.1:11434: bind: address already in use", you can use command `sudo lsof -i :11434` to identify the process
-    ID (PID) that is currently using this port. If the process is `ollama`, it is likely that the installation script above has started ollama
-    service, so you can skip this command to start Ollama.
+    If you encounter the error `listen tcp 127.0.0.1:11434: bind: address already in use`, another process is already listening on port 11434.
+
+    On Linux/macOS, identify the process using:
+
+    ```bash
+    sudo lsof -i :11434
+    ```
+
+    On Windows, open PowerShell and check which process is listening on the port:
+
+    ```powershell
+    Get-NetTCPConnection -LocalPort 11434 -State Listen |
+        ForEach-Object { Get-Process -Id $_.OwningProcess }
+    ```
+
+    If the process is `ollama`, the server is already running, and you do not need to run `ollama serve` again. On Windows, Ollama normally runs in the background after installation.
+
+    To verify that the Ollama API is responding, run the following command in PowerShell:
+
+    ```powershell
+    Invoke-RestMethod -Uri "http://localhost:11434/api/tags"
+    ```
+
+    A successful response containing the list of available models confirms that the local API is reachable.
 
 4. **Use `LiteLLMModel` Instead of `InferenceClientModel`**
 
