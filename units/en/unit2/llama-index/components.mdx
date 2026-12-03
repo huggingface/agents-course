@@ -198,10 +198,7 @@ Let's look at the three main evaluators available:
 ```python
 from llama_index.core.evaluation import FaithfulnessEvaluator
 
-query_engine = # from the previous section
-llm = # from the previous section
-
-# query index
+# Reuse the llm and query_engine created in the previous section.
 evaluator = FaithfulnessEvaluator(llm=llm)
 response = query_engine.query(
     "What battles took place in New York City in the American Revolution?"
