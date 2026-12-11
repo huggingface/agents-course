@@ -45,6 +45,8 @@ class EmailState(TypedDict):
     
     # Análisis y decisiones
     is_spam: Optional[bool]
+    spam_reason: Optional[str]
+    email_category: Optional[str]
     
     # Generación de respuesta
     email_draft: Optional[str]
