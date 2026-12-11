@@ -29,7 +29,7 @@
 ```python
 import os
 from typing import TypedDict, List, Dict, Any, Optional
-from langgraph.graph import StateGraph, END
+from langgraph.graph import StateGraph, START, END
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, AIMessage
 ```
@@ -219,6 +219,7 @@ email_graph.add_node("draft_response", draft_response)
 email_graph.add_node("notify_mr_hugg", notify_mr_hugg)
 
 # 添加 edges - 定义流程
+email_graph.add_edge(START, "read_email")
 email_graph.add_edge("read_email", "classify_email")
 
 # 从 classify_email 添加条件分支

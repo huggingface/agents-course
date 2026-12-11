@@ -29,7 +29,7 @@ A continuación, importemos los módulos necesarios:
 ```python
 import os
 from typing import TypedDict, List, Dict, Any, Optional
-from langgraph.graph import StateGraph, END
+from langgraph.graph import StateGraph, START, END
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, AIMessage
 ```
@@ -219,6 +219,7 @@ email_graph.add_node("draft_response", draft_response)
 email_graph.add_node("notify_mr_hugg", notify_mr_hugg)
 
 # Añadir aristas(edges) - definiendo el flujo
+email_graph.add_edge(START, "read_email")
 email_graph.add_edge("read_email", "classify_email")
 
 # Añadir ramificación condicional desde classify_email
@@ -257,7 +258,7 @@ legitimate_email = {
 # Ejemplo de correo spam
 spam_email = {
     "sender": "winner@lottery-intl.com",
-    "subject": ¡¡¡HAS GANADO $5,000,000!!!",
+    "subject": "¡¡¡HAS GANADO $5,000,000!!!",
     "body": "¡FELICIDADES! ¡Has sido seleccionado como el ganador de nuestra lotería internacional! Para reclamar tu premio de $5,000,000, por favor envíanos tus datos bancarios y una tarifa de procesamiento de $100."
 }
 
