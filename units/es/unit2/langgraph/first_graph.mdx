@@ -47,7 +47,7 @@ class EmailState(TypedDict):
     is_spam: Optional[bool]
     
     # Generación de respuesta
-    draft_response: Optional[str]
+    email_draft: Optional[str]
     
     # Metadatos de procesamiento
     messages: List[Dict[str, Any]]  # Rastrea la conversación con LLM para análisis
@@ -165,7 +165,7 @@ def draft_response(state: EmailState):
     
      # Regresar actualizaciones de estado
     return {
-        "draft_response": response.content,
+        "email_draft": response.content,
         "messages": new_messages
     }
 
@@ -179,7 +179,7 @@ def notify_mr_hugg(state: EmailState):
     print(f"Categoría: {state['email_category']}")
     print("\nHe preparado un borrador de respuesta para su revisión:")
     print("-"*50)
-    print(state["draft_response"])
+    print(state["email_draft"])
     print("="*50 + "\n")
     
     # Hemos terminado de procesar este correo
@@ -266,7 +266,7 @@ legitimate_result = compiled_graph.invoke({
     "is_spam": None,
     "spam_reason": None,
     "email_category": None,
-    "draft_response": None,
+    "email_draft": None,
     "messages": []
 })
 
@@ -277,7 +277,7 @@ spam_result = compiled_graph.invoke({
     "is_spam": None,
     "spam_reason": None,
     "email_category": None,
-    "draft_response": None,
+    "email_draft": None,
     "messages": []
 })
 ```
@@ -315,7 +315,7 @@ langfuse_handler = CallbackHandler()
 
 # Procesar correo legítimo
 legitimate_result = compiled_graph.invoke(
-    input={"email": legitimate_email, "is_spam": None, "spam_reason": None, "email_category": None, "draft_response": None, "messages": []},
+    input={"email": legitimate_email, "is_spam": None, "spam_reason": None, "email_category": None, "email_draft": None, "messages": []},
     config={"callbacks": [langfuse_handler]}
 )
 ```
