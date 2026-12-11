@@ -329,7 +329,7 @@ langfuse_handler = CallbackHandler()
 
 # Process legitimate email
 legitimate_result = compiled_graph.invoke(
-    input={"email": legitimate_email, "is_spam": None, "spam_reason": None, "email_category": None, "draft_response": None, "messages": []},
+    input={"email": legitimate_email, "is_spam": None, "spam_reason": None, "email_category": None, "email_draft": None, "messages": []},
     config={"callbacks": [langfuse_handler]}
 )
 ```
