@@ -44,6 +44,34 @@
     title: Получите свой сертификат
   - local: unit1/conclusion
     title: Заключение
+- title: Раздел 3. Агентная RAG-система на практике
+  sections:
+  - local: unit3/agentic-rag/introduction
+    title: Введение
+  - local: unit3/agentic-rag/agentic-rag
+    title: Как работает агентная RAG-система
+  - local: unit3/agentic-rag/invitees
+    title: Создаём RAG-инструмент для поиска сведений о гостях
+  - local: unit3/agentic-rag/tools
+    title: Создаём и подключаем инструменты агента
+  - local: unit3/agentic-rag/agent
+    title: Создаём агента для торжественного вечера
+  - local: unit3/agentic-rag/conclusion
+    title: Заключение
+- title: Раздел 4. Итоговый проект. Создание и проверка агента, получение сертификата
+  sections:
+  - local: unit4/introduction
+    title: Введение в заключительный раздел
+  - local: unit4/what-is-gaia
+    title: Что такое GAIA?
+  - local: unit4/hands-on
+    title: Итоговое практическое задание
+  - local: unit4/get-your-certificate
+    title: Получите свой сертификат
+  - local: unit4/conclusion
+    title: Заключение
+  - local: unit4/additional-readings
+    title: Что изучать дальше?
 - title: Бонусный раздел 1. Дообучение LLM для вызова функций
   sections:
   - local: bonus-unit1/introduction
