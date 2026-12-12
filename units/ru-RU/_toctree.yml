@@ -54,6 +54,30 @@
     title: Давайте дообучим вашу модель для вызова функций
   - local: bonus-unit1/conclusion
     title: Заключение
+- title: Бонусный раздел 2. Наблюдаемость и оценка агентов
+  sections:
+  - local: bonus-unit2/introduction
+    title: Введение
+  - local: bonus-unit2/what-is-agent-observability-and-evaluation
+    title: Что такое наблюдаемость и оценка агентов?
+  - local: bonus-unit2/monitoring-and-evaluating-agents-notebook
+    title: Мониторинг и оценка агентов на практике
+  - local: bonus-unit2/quiz
+    title: Тест
+- title: Бонусный раздел 3. Агенты в играх на примере Pokémon
+  sections:
+  - local: bonus-unit3/introduction
+    title: Введение
+  - local: bonus-unit3/state-of-art
+    title: Как сегодня используют LLM в играх
+  - local: bonus-unit3/from-llm-to-agents
+    title: От LLM к ИИ-агентам
+  - local: bonus-unit3/building_your_pokemon_agent
+    title: Создаём агента для сражений покемонов
+  - local: bonus-unit3/launching_agent_battle
+    title: Запускаем агента для сражений покемонов
+  - local: bonus-unit3/conclusion
+    title: Заключение
 - title: Когда будут опубликованы следующие шаги?
   sections:
   - local: communication/next-units

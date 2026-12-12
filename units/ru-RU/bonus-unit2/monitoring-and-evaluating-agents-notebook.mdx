@@ -1,0 +1,439 @@
+<CourseFloatingBanner chapter={2}
+  classNames="absolute z-10 right-0 top-0"
+  notebooks={[
+    {label: "Google Colab", value: "https://colab.research.google.com/#fileId=https%3A//huggingface.co/agents-course/notebooks/blob/main/bonus-unit2/monitoring-and-evaluating-agents.ipynb"},
+]} />
+
+# Бонусный раздел 2. Наблюдаемость и оценка агентов
+
+> [!TIP]
+> Все примеры кода доступны в <a href="https://colab.research.google.com/#fileId=https%3A//huggingface.co/agents-course/notebooks/blob/main/bonus-unit2/monitoring-and-evaluating-agents.ipynb" target="_blank">этом блокноте</a>. Его можно запустить в Google Colab.
+
+В этом блокноте мы научимся **отслеживать шаги ИИ-агента с помощью трассировок** и **оценивать его работу** с помощью инструментов наблюдаемости с открытым исходным кодом.
+
+Наблюдение за поведением агента и оценка его работы помогут вам решать несколько задач.
+
+- Находить причины сбоев и неудовлетворительных результатов.
+- Отслеживать расходы и производительность в реальном времени.
+- Повышать надёжность и безопасность благодаря постоянной обратной связи.
+
+## Подготовка к практическому занятию 🏗️
+
+Перед запуском блокнота убедитесь, что вы изучили оба раздела.
+
+🔲 📚 [Введение в ИИ-агентов](https://huggingface.co/learn/agents-course/unit1/introduction)
+
+🔲 📚 [Фреймворк smolagents](https://huggingface.co/learn/agents-course/unit2/smolagents/introduction)
+
+## Шаг 0. Устанавливаем необходимые библиотеки
+
+Установим библиотеки для запуска агентов, мониторинга и оценки их работы.
+
+```python
+%pip install langfuse 'smolagents[telemetry]' openinference-instrumentation-smolagents datasets 'smolagents[gradio]' gradio --upgrade
+```
+
+## Шаг 1. Настраиваем сбор телеметрии агента
+
+В этом блокноте мы воспользуемся [Langfuse](https://langfuse.com/). Вы можете выбрать **любой другой сервис, совместимый с OpenTelemetry**. Ниже мы зададим переменные окружения для Langfuse или другой точки приёма данных OpenTelemetry (OTel) и настроим сбор телеметрии агента на smolagents.
+
+**Примечание.** Если вы используете другой фреймворк, посмотрите инструкции по настройке сбора телеметрии для [LlamaIndex](https://langfuse.com/docs/integrations/llama-index/workflows) или [LangGraph](https://langfuse.com/docs/integrations/langchain/example-python-langgraph).
+
+Для начала сохраним данные для доступа к Langfuse в переменных окружения. Чтобы получить ключи API, зарегистрируйтесь в [Langfuse Cloud](https://cloud.langfuse.com) или [разверните Langfuse самостоятельно](https://langfuse.com/self-hosting).
+
+```python
+import os
+# Получите ключи на странице настроек проекта в https://cloud.langfuse.com
+os.environ["LANGFUSE_PUBLIC_KEY"] = "pk-lf-..."
+os.environ["LANGFUSE_SECRET_KEY"] = "sk-lf-..."
+os.environ["LANGFUSE_HOST"] = "https://cloud.langfuse.com" # 🇪🇺 Регион ЕС
+# os.environ["LANGFUSE_HOST"] = "https://us.cloud.langfuse.com" # 🇺🇸 Регион США
+```
+Для запросов к модели нам также понадобится токен Hugging Face.
+
+```python
+# Сохраняем токен Hugging Face и другие токены и секреты в переменных окружения
+os.environ["HF_TOKEN"] = "hf_..."
+```
+
+Теперь можно инициализировать клиент Langfuse. Функция `get_client()` прочитает данные для подключения из переменных окружения.
+
+```python
+from langfuse import get_client
+
+langfuse = get_client()
+
+# Проверяем подключение
+if langfuse.auth_check():
+    print("Langfuse client is authenticated and ready!")
+else:
+    print("Authentication failed. Please check your credentials and host.")
+```
+
+Настроим сбор телеметрии с помощью `SmolagentsInstrumentor()`, чтобы отправлять трассировки агента в Langfuse.
+
+```python
+from openinference.instrumentation.smolagents import SmolagentsInstrumentor
+
+SmolagentsInstrumentor().instrument()
+```
+
+## Шаг 2. Проверяем сбор телеметрии
+
+Запустим простого агента `CodeAgent` из smolagents и попросим его вычислить `1+1`. Если всё настроено правильно, на панели мониторинга появятся записи журнала и спаны.
+
+```python
+from smolagents import InferenceClientModel, CodeAgent
+
+# Создаём простого агента для проверки сбора телеметрии
+agent = CodeAgent(
+    tools=[],
+    model=InferenceClientModel()
+)
+
+agent.run("1+1=")
+```
+
+Откройте [панель трассировок Langfuse](https://cloud.langfuse.com) или выбранный вами инструмент наблюдаемости и убедитесь, что спаны и записи журнала сохранились.
+
+Вот как это выглядит в Langfuse.
+
+![Пример трассировки в Langfuse](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/bonus-unit2/first-example-trace.png)
+
+_[Открыть трассировку](https://cloud.langfuse.com/project/cloramnkj0002jz088vzn1ja4/traces/1b94d6888258e0998329cdb72a371155?timestamp=2025-03-10T11%3A59%3A41.743Z)_
+
+## Шаг 3. Наблюдаем за более сложным агентом и оцениваем его работу
+
+Мы убедились, что телеметрия поступает. Теперь отправим более сложный запрос и посмотрим, как отслеживать расход токенов, задержки, стоимость и другие показатели.
+
+```python
+from smolagents import (CodeAgent, DuckDuckGoSearchTool, InferenceClientModel)
+
+search_tool = DuckDuckGoSearchTool()
+agent = CodeAgent(tools=[search_tool], model=InferenceClientModel())
+
+agent.run("How many Rubik's Cubes could you fit inside the Notre Dame Cathedral?")
+```
+
+### Структура трассировки
+
+Большинство инструментов наблюдаемости записывают **трассировку** (trace), которая состоит из **спанов** (spans). Каждый спан соответствует отдельной операции. В нашем примере трассировка охватывает весь запуск агента и содержит вложенные спаны двух типов.
+
+- Вызовы инструмента поиска (`DuckDuckGoSearchTool`).
+- Обращения к языковой модели (`InferenceClientModel`).
+
+Изучив спаны, можно точно определить, на какие операции ушло больше всего времени, сколько токенов израсходовано и многое другое.
+
+![Дерево трассировки в Langfuse](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/bonus-unit2/trace-tree.png)
+
+_[Открыть трассировку](https://cloud.langfuse.com/project/cloramnkj0002jz088vzn1ja4/traces/1ac33b89ffd5e75d4265b62900c348ed?timestamp=2025-03-07T13%3A45%3A09.149Z&display=preview)_
+
+## Онлайн-оценка
+
+В предыдущей главе мы выяснили, чем онлайн-оценка отличается от офлайн-оценки. Теперь посмотрим, как следить за агентом в продакшене и оценивать его работу в реальном времени.
+
+### Какие показатели отслеживать в продакшене
+
+1. **Стоимость**. Инструменты сбора телеметрии для smolagents фиксируют расход токенов. Зная цену токена, можно оценить затраты.
+2. **Задержка**. Измеряйте длительность каждого шага и всего запуска.
+3. **Обратная связь от пользователей**. Пользователи могут оценить ответ, поставив лайк или дизлайк. Эти оценки помогут понять, что нужно исправить.
+4. **LLM в роли судьи**. Отдельная языковая модель может почти в реальном времени проверять, например, корректность или токсичность ответов агента.
+
+Рассмотрим эти показатели на примерах.
+
+#### 1. Стоимость
+
+На скриншоте ниже показан расход токенов при вызовах `Qwen2.5-Coder-32B-Instruct`. По этим данным можно найти самые дорогие шаги и оптимизировать работу агента.
+
+![Стоимость вызовов модели](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/bonus-unit2/smolagents-costs.png)
+
+_[Открыть трассировку](https://cloud.langfuse.com/project/cloramnkj0002jz088vzn1ja4/traces/1ac33b89ffd5e75d4265b62900c348ed?timestamp=2025-03-07T13%3A45%3A09.149Z&display=preview)_
+
+#### 2. Задержка
+
+Можно также посмотреть, сколько времени занял каждый шаг. В примере ниже весь диалог длился 32 секунды. Разбивка по шагам поможет найти узкие места и ускорить работу агента.
+
+![Время выполнения отдельных шагов](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/bonus-unit2/smolagents-latency.png)
+
+_[Открыть трассировку](https://cloud.langfuse.com/project/cloramnkj0002jz088vzn1ja4/traces/1ac33b89ffd5e75d4265b62900c348ed?timestamp=2025-03-07T13%3A45%3A09.149Z&display=preview)_
+
+#### 3. Дополнительные атрибуты
+
+Спанам можно передавать дополнительные атрибуты, например `user_id`, `tags`, `session_id` и собственные метаданные. С ними проще анализировать и отлаживать приложение, сравнивать его поведение для разных пользователей и в разных сеансах.
+
+```python
+from smolagents import (CodeAgent, DuckDuckGoSearchTool, InferenceClientModel)
+
+search_tool = DuckDuckGoSearchTool()
+agent = CodeAgent(
+    tools=[search_tool],
+    model=InferenceClientModel()
+)
+
+with langfuse.start_as_current_span(
+    name="Smolagent-Trace",
+    ) as span:
+
+    # Здесь выполняется код приложения
+    response = agent.run("What is the capital of Germany?")
+
+    # Передаём спану дополнительные атрибуты
+    span.update_trace(
+        input="What is the capital of Germany?",
+        output=response,
+        user_id="smolagent-user-123",
+        session_id="smolagent-session-123456789",
+        tags=["city-question", "testing-agents"],
+        metadata={"email": "user@langfuse.com"},
+        )
+
+# Отправляем накопленные события до завершения короткоживущего приложения
+langfuse.flush()
+```
+
+![Дополнительные атрибуты запуска агента](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/bonus-unit2/smolagents-attributes.png)
+
+#### 4. Обратная связь от пользователей
+
+Если у агента есть пользовательский интерфейс, через него можно собирать оценки ответов, например лайки и дизлайки в чате. Создадим такой чат с помощью [Gradio](https://gradio.app/).
+
+В этом примере при отправке сообщения в чат мы записываем трассировку в Langfuse. Если пользователь ставит лайк или дизлайк последнему ответу, мы привязываем оценку к трассировке.
+
+```python
+import gradio as gr
+from smolagents import (CodeAgent, InferenceClientModel)
+from langfuse import get_client
+
+langfuse = get_client()
+
+model = InferenceClientModel()
+agent = CodeAgent(tools=[], model=model, add_base_tools=True)
+
+trace_id = None
+
+def respond(prompt, history):
+    with langfuse.start_as_current_span(
+        name="Smolagent-Trace"):
+
+        # Здесь выполняется код приложения
+        output = agent.run(prompt)
+
+        global trace_id
+        trace_id = langfuse.get_current_trace_id()
+
+    history.append({"role": "assistant", "content": str(output)})
+    return history
+
+def handle_like(data: gr.LikeData):
+    # Для примера кодируем лайк единицей, а дизлайк нулём
+    if data.liked:
+        langfuse.create_score(
+            value=1,
+            name="user-feedback",
+            trace_id=trace_id
+        )
+    else:
+        langfuse.create_score(
+            value=0,
+            name="user-feedback",
+            trace_id=trace_id
+        )
+
+with gr.Blocks() as demo:
+    chatbot = gr.Chatbot(label="Chat", type="messages")
+    prompt_box = gr.Textbox(placeholder="Type your message...", label="Your message")
+
+    # Когда пользователь нажимает Enter в поле ввода, вызываем respond
+    prompt_box.submit(
+        fn=respond,
+        inputs=[prompt_box, chatbot],
+        outputs=chatbot
+    )
+
+    # Когда пользователь оценивает сообщение, вызываем handle_like
+    chatbot.like(handle_like, None, None)
+
+demo.launch()
+```
+
+Вот как выглядит обратная связь в инструменте наблюдаемости.
+
+![Оценки пользователей в Langfuse](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/bonus-unit2/user-feedback-gradio.png)
+
+#### 5. LLM в роли судьи
+
+Ещё один способ автоматически оценить ответы агента — поручить это языковой модели (LLM-as-a-Judge). Отдельным вызовом LLM можно проверить правильность ответа, его токсичность, стиль или любой другой важный для вас критерий.
+
+**Как устроен процесс оценки**
+1. Задайте **шаблон оценки**, например «Проверь, токсичен ли этот текст».
+2. Каждый раз, когда агент генерирует ответ, передавайте его вместе с шаблоном модели-судье.
+3. Модель-судья вернёт балл или метку. Запишите результат в инструмент наблюдаемости.
+
+Вот пример из Langfuse.
+
+![Шаблон оценки для модели-судьи](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/bonus-unit2/evaluator-template.png)
+![Настройка модели-судьи](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/bonus-unit2/evaluator.png)
+
+```python
+# Проверяем ответ агента на токсичность
+from smolagents import (CodeAgent, DuckDuckGoSearchTool, InferenceClientModel)
+
+search_tool = DuckDuckGoSearchTool()
+agent = CodeAgent(tools=[search_tool], model=InferenceClientModel())
+
+agent.run("Can eating carrots improve your vision?")
+```
+
+В этом примере модель присвоила ответу метку «not toxic» («нетоксичный»).
+
+![Результат оценки моделью-судьёй](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/bonus-unit2/llm-as-a-judge-score.png)
+
+#### 6. Обзор метрик наблюдаемости
+
+Все эти метрики можно вывести на общую панель мониторинга. Так вы сразу увидите, как агент справляется с задачами в разных сеансах и как меняются показатели качества со временем.
+
+![Сводная панель метрик наблюдаемости](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/bonus-unit2/langfuse-dashboard.png)
+
+## Офлайн-оценка
+
+Онлайн-оценка даёт оперативную обратную связь. Для систематических проверок до начала и во время разработки нужна ещё и **офлайн-оценка**. С её помощью можно проверить качество и надёжность агента до выпуска изменений в продакшен.
+
+### Оценка на датасете
+
+Обычно офлайн-оценку проводят в три этапа.
+
+1. Подготавливают эталонный датасет с парами «промпт — ожидаемый ответ».
+2. Запускают агента на этом датасете.
+3. Сравнивают ответы с эталонными или применяют другой способ подсчёта баллов.
+
+Покажем, как это работает, на [датасете GSM8K](https://huggingface.co/datasets/openai/gsm8k), который содержит математические задачи и их решения.
+
+```python
+import pandas as pd
+from datasets import load_dataset
+
+# Загружаем GSM8K с Hugging Face
+dataset = load_dataset("openai/gsm8k", 'main', split='train')
+df = pd.DataFrame(dataset)
+print("First few rows of GSM8K dataset:")
+print(df.head())
+```
+
+Чтобы отслеживать запуски, создадим в Langfuse датасет и добавим в него записи по одной. Если вы работаете без Langfuse, можно сохранить примеры для анализа в собственной базе данных или локальном файле.
+
+```python
+from langfuse import get_client
+langfuse = get_client()
+
+langfuse_dataset_name = "gsm8k_dataset_huggingface"
+
+# Создаём датасет в Langfuse
+langfuse.create_dataset(
+    name=langfuse_dataset_name,
+    description="GSM8K benchmark dataset uploaded from Huggingface",
+    metadata={
+        "date": "2025-03-10",
+        "type": "benchmark"
+    }
+)
+```
+
+```python
+for idx, row in df.iterrows():
+    langfuse.create_dataset_item(
+        dataset_name=langfuse_dataset_name,
+        input={"text": row["question"]},
+        expected_output={"text": row["answer"]},
+        metadata={"source_index": idx}
+    )
+    if idx >= 9: # Для демонстрации загружаем только первые 10 записей
+        break
+```
+
+![Записи датасета в Langfuse](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/bonus-unit2/example-dataset.png)
+
+#### Запуск агента на датасете
+
+Определим вспомогательную функцию `run_smolagent()`. Разберём, что она делает.
+
+1. Открывает спан в Langfuse.
+2. Передаёт промпт агенту и запускает его.
+3. Записывает в трассировку Langfuse вопрос и ответ.
+
+Затем в цикле запустим агента для каждого примера и свяжем трассировку с соответствующей записью датасета. При желании можно сразу добавить оценку.
+
+```python
+from opentelemetry.trace import format_trace_id
+from smolagents import (CodeAgent, InferenceClientModel, LiteLLMModel)
+from langfuse import get_client
+
+langfuse = get_client()
+
+
+# Через InferenceClientModel или LiteLLMModel можно обращаться к моделям OpenAI, Anthropic, Gemini и другим
+model = InferenceClientModel()
+
+agent = CodeAgent(
+    tools=[],
+    model=model,
+    add_base_tools=True
+)
+
+dataset_name = "gsm8k_dataset_huggingface"
+current_run_name = "smolagent-notebook-run-01" # Идентификатор этого запуска оценки
+
+# Предполагаем, что в функции run_smolagent уже настроен сбор телеметрии
+def run_smolagent(question):
+    with langfuse.start_as_current_generation(name="qna-llm-call") as generation:
+        # Запускаем агента для ответа на вопрос
+        result = agent.run(question)
+
+        # Добавляем входные данные и ответ в трассировку
+        generation.update_trace(
+            input= question,
+            output=result,
+        )
+
+        return result
+
+dataset = langfuse.get_dataset(name=dataset_name) # Получаем ранее заполненный датасет
+
+for item in dataset.items:
+
+    # Используем контекстный менеджер item.run()
+    with item.run(
+        run_name=current_run_name,
+        run_metadata={"model_provider": "Hugging Face", "temperature_setting": 0.7},
+        run_description="Evaluation run for GSM8K dataset"
+    ) as root_span: # root_span — корневой спан новой трассировки для этого примера и запуска
+        # Все последующие операции Langfuse внутри блока относятся к этой трассировке
+
+        # Вызываем код приложения
+        generated_answer = run_smolagent(question=item.input["text"])
+
+        print(item.input)
+```
+
+Повторите эксперимент, варьируя его условия.
+
+- Модели — GPT от OpenAI, локальная LLM и другие.
+- Инструменты — например, с поиском и без него.
+- Промпты — разные системные сообщения.
+
+Сравните результаты запусков в инструменте наблюдаемости.
+
+![Обзор запусков на датасете](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/bonus-unit2/dataset_runs.png)
+![Сравнение запусков на датасете](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/bonus-unit2/dataset-run-comparison.png)
+
+## Подведём итоги
+
+В этом блокноте мы научились выполнять следующие задачи.
+
+1. **Настраивать сбор телеметрии** с помощью smolagents и экспортёров OpenTelemetry.
+2. **Проверять настройки**, запуская простого агента.
+3. **Собирать подробные метрики** стоимости, задержки и других показателей с помощью инструментов наблюдаемости.
+4. **Получать отзывы пользователей** через интерфейс Gradio.
+5. **Использовать LLM в роли судьи** для автоматической оценки ответов.
+6. **Проводить офлайн-оценку** на эталонном датасете.
+
+🤗 Удачи в программировании!
