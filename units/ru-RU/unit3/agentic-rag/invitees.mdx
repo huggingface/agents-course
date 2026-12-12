@@ -1,0 +1,463 @@
+# Создаём RAG-инструмент для поиска сведений о гостях
+
+Наш верный агент Альфред готовится к самому роскошному приёму века. Чтобы всё прошло гладко, ему нужен быстрый доступ к актуальным сведениям о каждом госте. Создадим для Альфреда собственный RAG-инструмент, который будет искать информацию в нашем датасете.
+
+## Зачем на приёме нужен RAG?
+
+Представьте, что Альфред общается с гостями и ему нужно мгновенно вспомнить какую-то деталь о любом из них. У обычной LLM с этим могут возникнуть трудности по трём причинам.
+
+1. Список гостей составлен специально для вашего вечера. В обучающих данных модели его нет.
+2. Сведения о гостях могут часто меняться.
+3. Альфреду нужны точные данные, например адреса электронной почты.
+
+Вот тут и пригодится генерация с опорой на результаты поиска (RAG)! Объединив поисковую систему с LLM, мы дадим Альфреду возможность в любой момент получить точные и актуальные сведения о гостях.
+
+> [!TIP]
+> Для этой задачи подойдёт любой из фреймворков, которые мы изучили на курсе. Выберите нужную вкладку с кодом.
+
+## Подготовка приложения
+
+В этом разделе мы оформим агента как Python-проект в пространстве (Space) Hugging Face. Разнесём код по файлам в зависимости от назначения. Так его будет проще поддерживать, а сам проект станет ближе к реальному приложению, которое можно развернуть для широкой аудитории.
+
+### Структура проекта
+
+- В **`tools.py`** соберём вспомогательные инструменты агента.
+- В **`retriever.py`** реализуем функции поиска по базе знаний.
+- В **`app.py`** объединим все компоненты в полноценного агента. Закончив работу над этим файлом, мы завершим раздел.
+
+Готовую агентную RAG-систему из этого раздела можно посмотреть в [пространстве Hugging Face](https://huggingface.co/spaces/agents-course/Unit_3_Agentic_RAG). Клонируйте его и экспериментируйте!
+
+Проверить агента в деле можно прямо здесь.
+
+<iframe
+	src="https://agents-course-unit-3-agentic-rag.hf.space"
+	frameborder="0"
+	width="850"
+	height="450"
+></iframe>
+
+## Знакомство с датасетом
+
+В датасете [`agents-course/unit3-invitees`](https://huggingface.co/datasets/agents-course/unit3-invitees/) на каждого гостя отведено четыре поля.
+
+- **Name** — полное имя гостя.
+- **Relation** — кем гость приходится хозяину вечера.
+- **Description** — краткая биография или интересные факты о госте.
+- **Email Address** — адрес для отправки приглашений и последующей переписки.
+
+Посмотрите, как выглядят записи в датасете.
+
+<iframe
+  src="https://huggingface.co/datasets/agents-course/unit3-invitees/embed/viewer/default/train"
+  frameborder="0"
+  width="100%"
+  height="560px"
+></iframe>
+
+> [!TIP]
+> В реальном проекте можно добавить предпочтения в еде, пожелания по поводу подарков, нежелательные темы для разговора и другие полезные для хозяина сведения.
+
+## Создаём инструмент для работы со списком гостей
+
+Создадим собственный инструмент, чтобы Альфред мог быстро находить сведения о гостях прямо во время приёма. Разобьём работу на три шага.
+
+1. Загрузим и подготовим датасет.
+2. Создадим инструмент поиска.
+3. Подключим инструмент к Альфреду.
+
+Начнём с подготовки данных!
+
+### Шаг 1. Загружаем и готовим датасет
+
+Приведём исходные сведения о гостях к виду, удобному для поиска.
+
+<hfoptions id="agents-frameworks">
+<hfoption id="smolagents">
+
+Загрузим датасет с помощью библиотеки `datasets` от Hugging Face и преобразуем его в список объектов `Document` из модуля `langchain_core.documents`.
+
+```python
+import datasets
+from langchain_core.documents import Document
+
+# Загружаем датасет
+guest_dataset = datasets.load_dataset("agents-course/unit3-invitees", split="train")
+
+# Преобразуем записи датасета в объекты Document
+docs = [
+    Document(
+        page_content="\n".join([
+            f"Name: {guest['name']}",
+            f"Relation: {guest['relation']}",
+            f"Description: {guest['description']}",
+            f"Email: {guest['email']}"
+        ]),
+        metadata={"name": guest["name"]}
+    )
+    for guest in guest_dataset
+]
+
+```
+
+</hfoption>
+<hfoption id="llama-index">
+
+Загрузим датасет с помощью библиотеки `datasets` от Hugging Face и преобразуем его в список объектов `Document` из модуля `llama_index.core.schema`.
+
+```python
+import datasets
+from llama_index.core.schema import Document
+
+# Загружаем датасет
+guest_dataset = datasets.load_dataset("agents-course/unit3-invitees", split="train")
+
+# Преобразуем записи датасета в объекты Document
+docs = [
+    Document(
+        text="\n".join([
+            f"Name: {guest_dataset['name'][i]}",
+            f"Relation: {guest_dataset['relation'][i]}",
+            f"Description: {guest_dataset['description'][i]}",
+            f"Email: {guest_dataset['email'][i]}"
+        ]),
+        metadata={"name": guest_dataset['name'][i]}
+    )
+    for i in range(len(guest_dataset))
+]
+```
+
+</hfoption>
+<hfoption id="langgraph">
+
+Загрузим датасет с помощью библиотеки `datasets` от Hugging Face и преобразуем его в список объектов `Document` из модуля `langchain_core.documents`.
+
+```python
+import datasets
+from langchain_core.documents import Document
+
+# Загружаем датасет
+guest_dataset = datasets.load_dataset("agents-course/unit3-invitees", split="train")
+
+# Преобразуем записи датасета в объекты Document
+docs = [
+    Document(
+        page_content="\n".join([
+            f"Name: {guest['name']}",
+            f"Relation: {guest['relation']}",
+            f"Description: {guest['description']}",
+            f"Email: {guest['email']}"
+        ]),
+        metadata={"name": guest["name"]}
+    )
+    for guest in guest_dataset
+]
+```
+
+</hfoption>
+</hfoptions>
+
+Разберём, что делает этот код.
+
+- Загружает датасет.
+- Форматирует сведения о каждом госте и помещает их в отдельный объект `Document`.
+- Собирает объекты `Document` в список.
+
+Все данные подготовлены. Можно переходить к настройке поиска.
+
+### Шаг 2. Создаём инструмент поиска
+
+Теперь создадим инструмент, с помощью которого Альфред сможет искать сведения о гостях.
+
+<hfoptions id="agents-frameworks">
+<hfoption id="smolagents">
+
+Воспользуемся классом `BM25Retriever` из модуля `langchain_community.retrievers`.
+
+> [!TIP]
+> Для начала отлично подойдёт <code>BM25Retriever</code>. Если вам понадобится семантический поиск, попробуйте поиск по эмбеддингам, например с помощью библиотеки <a href="https://www.sbert.net/">sentence-transformers</a>.
+
+```python
+from smolagents import Tool
+from langchain_community.retrievers import BM25Retriever
+
+class GuestInfoRetrieverTool(Tool):
+    name = "guest_info_retriever"
+    description = "Retrieves detailed information about gala guests based on their name or relation."
+    inputs = {
+        "query": {
+            "type": "string",
+            "description": "The name or relation of the guest you want information about."
+        }
+    }
+    output_type = "string"
+
+    def __init__(self, docs):
+        self.is_initialized = False
+        self.retriever = BM25Retriever.from_documents(docs)
+
+    def forward(self, query: str):
+        results = self.retriever.invoke(query)
+        if results:
+            return "\n\n".join([doc.page_content for doc in results[:3]])
+        else:
+            return "No matching guest information found."
+
+# Инициализируем инструмент
+guest_info_tool = GuestInfoRetrieverTool(docs)
+```
+
+Разберём, как устроен инструмент.
+
+- По полям `name` и `description` агент понимает, когда и как использовать инструмент.
+- В `inputs` описаны входные параметры инструмента. В нашем случае это поисковый запрос.
+- `BM25Retriever` выполняет лексический поиск по тексту с помощью алгоритма BM25. Эмбеддинги ему не нужны.
+- Метод `forward` обрабатывает запрос и возвращает наиболее подходящие сведения о гостях.
+
+</hfoption>
+<hfoption id="llama-index">
+
+Воспользуемся классом `BM25Retriever` из модуля `llama_index.retrievers.bm25`.
+
+> [!TIP]
+> Для начала отлично подойдёт <code>BM25Retriever</code>. Если вам понадобится семантический поиск, попробуйте поиск по эмбеддингам, например с помощью библиотеки <a href="https://www.sbert.net/">sentence-transformers</a>.
+
+```python
+from llama_index.core.tools import FunctionTool
+from llama_index.retrievers.bm25 import BM25Retriever
+
+bm25_retriever = BM25Retriever.from_defaults(nodes=docs)
+
+def get_guest_info_retriever(query: str) -> str:
+    """Retrieves detailed information about gala guests based on their name or relation."""
+    results = bm25_retriever.retrieve(query)
+    if results:
+        return "\n\n".join([doc.text for doc in results[:3]])
+    else:
+        return "No matching guest information found."
+
+# Инициализируем инструмент
+guest_info_tool = FunctionTool.from_defaults(get_guest_info_retriever)
+```
+
+Разберём, как устроен инструмент.
+
+- Строка документации помогает агенту понять, когда и как использовать инструмент.
+- Аннотации типов описывают, какие данные принимает функция. В нашем случае это строка с поисковым запросом.
+- `BM25Retriever` выполняет лексический поиск по тексту с помощью алгоритма BM25. Эмбеддинги ему не нужны.
+- Функция обрабатывает запрос и возвращает наиболее подходящие сведения о гостях.
+
+</hfoption>
+<hfoption id="langgraph">
+
+Воспользуемся классом `BM25Retriever` из модуля `langchain_community.retrievers`.
+
+> [!TIP]
+> Для начала отлично подойдёт <code>BM25Retriever</code>. Если вам понадобится семантический поиск, попробуйте поиск по эмбеддингам, например с помощью библиотеки <a href="https://www.sbert.net/">sentence-transformers</a>.
+
+```python
+from langchain_community.retrievers import BM25Retriever
+from langchain_core.tools import Tool
+
+bm25_retriever = BM25Retriever.from_documents(docs)
+
+def extract_text(query: str) -> str:
+    """Retrieves detailed information about gala guests based on their name or relation."""
+    results = bm25_retriever.invoke(query)
+    if results:
+        return "\n\n".join([doc.page_content for doc in results[:3]])
+    else:
+        return "No matching guest information found."
+
+guest_info_tool = Tool(
+    name="guest_info_retriever",
+    func=extract_text,
+    description="Retrieves detailed information about gala guests based on their name or relation."
+)
+```
+
+Разберём, как устроен инструмент.
+
+- По полям `name` и `description` агент понимает, когда и как использовать инструмент.
+- Аннотации типов описывают, какие данные принимает функция. В нашем случае это строка с поисковым запросом.
+- `BM25Retriever` выполняет лексический поиск по тексту с помощью алгоритма BM25. Эмбеддинги ему не нужны.
+- Функция обрабатывает запрос и возвращает наиболее подходящие сведения о гостях.
+
+</hfoption>
+</hfoptions>
+
+### Шаг 3. Подключаем инструмент к Альфреду
+
+Осталось собрать всё вместе. Создадим агента и передадим ему наш инструмент.
+
+<hfoptions id="agents-frameworks">
+<hfoption id="smolagents">
+
+```python
+from smolagents import CodeAgent, InferenceClientModel
+
+# Инициализируем модель Hugging Face
+model = InferenceClientModel()
+
+# Создаём Альфреда и подключаем инструмент поиска сведений о гостях
+alfred = CodeAgent(tools=[guest_info_tool], model=model)
+
+# Пример вопроса, который могут задать Альфреду на приёме
+response = alfred.run("Tell me about our guest named 'Lady Ada Lovelace'.")
+
+print("🎩 Alfred's Response:")
+print(response)
+```
+
+Ожидаемый результат
+
+```
+🎩 Alfred's Response:
+Based on the information I retrieved, Lady Ada Lovelace is an esteemed mathematician and friend. She is renowned for her pioneering work in mathematics and computing, often celebrated as the first computer programmer due to her work on Charles Babbage's Analytical Engine. Her email address is ada.lovelace@example.com.
+```
+
+Посмотрим, что происходит на последнем шаге.
+
+- Инициализируем модель Hugging Face с помощью класса `InferenceClientModel`.
+- Создаём Альфреда как экземпляр `CodeAgent`. Такой агент может решать задачи, выполняя код на Python.
+- Просим Альфреда найти сведения о гостье по имени «Lady Ada Lovelace».
+
+</hfoption>
+<hfoption id="llama-index">
+
+```python
+from llama_index.core.agent.workflow import AgentWorkflow
+from llama_index.llms.huggingface_api import HuggingFaceInferenceAPI
+
+# Инициализируем модель Hugging Face
+llm = HuggingFaceInferenceAPI(model_name="Qwen/Qwen2.5-Coder-32B-Instruct")
+
+# Создаём Альфреда и подключаем инструмент поиска сведений о гостях
+alfred = AgentWorkflow.from_tools_or_functions(
+    [guest_info_tool],
+    llm=llm,
+)
+
+# Пример вопроса, который могут задать Альфреду на приёме
+response = await alfred.run("Tell me about our guest named 'Lady Ada Lovelace'.")
+
+print("🎩 Alfred's Response:")
+print(response)
+```
+
+Ожидаемый результат
+
+```
+🎩 Alfred's Response:
+Lady Ada Lovelace is an esteemed mathematician and friend, renowned for her pioneering work in mathematics and computing. She is celebrated as the first computer programmer due to her work on Charles Babbage's Analytical Engine. Her email is ada.lovelace@example.com.
+```
+
+Посмотрим, что происходит на последнем шаге.
+
+- Инициализируем модель Hugging Face с помощью класса `HuggingFaceInferenceAPI`.
+- Создаём Альфреда с помощью `AgentWorkflow` и передаём ему наш новый инструмент.
+- Просим Альфреда найти сведения о гостье по имени «Lady Ada Lovelace».
+
+</hfoption>
+<hfoption id="langgraph">
+
+```python
+from typing import TypedDict, Annotated
+from langgraph.graph.message import add_messages
+from langchain_core.messages import AnyMessage, HumanMessage, AIMessage
+from langgraph.prebuilt import ToolNode
+from langgraph.graph import START, StateGraph
+from langgraph.prebuilt import tools_condition
+from langchain_huggingface import HuggingFaceEndpoint, ChatHuggingFace
+
+# Создаём интерфейс чата и подключаем инструменты
+llm = HuggingFaceEndpoint(
+    repo_id="Qwen/Qwen2.5-Coder-32B-Instruct",
+    huggingfacehub_api_token=HUGGINGFACEHUB_API_TOKEN,
+)
+
+chat = ChatHuggingFace(llm=llm, verbose=True)
+tools = [guest_info_tool]
+chat_with_tools = chat.bind_tools(tools)
+
+# Определяем состояние AgentState и строим граф агента
+class AgentState(TypedDict):
+    messages: Annotated[list[AnyMessage], add_messages]
+
+def assistant(state: AgentState):
+    return {
+        "messages": [chat_with_tools.invoke(state["messages"])],
+    }
+
+## Граф
+builder = StateGraph(AgentState)
+
+# Задаём узлы, в которых выполняется работа
+builder.add_node("assistant", assistant)
+builder.add_node("tools", ToolNode(tools))
+
+# Задаём рёбра, которые определяют порядок переходов между узлами
+builder.add_edge(START, "assistant")
+builder.add_conditional_edges(
+    "assistant",
+    # Если последнее сообщение требует вызова инструмента, переходим в узел tools
+    # В противном случае сразу возвращаем ответ
+    tools_condition,
+)
+builder.add_edge("tools", "assistant")
+alfred = builder.compile()
+
+messages = [HumanMessage(content="Tell me about our guest named 'Lady Ada Lovelace'.")]
+response = alfred.invoke({"messages": messages})
+
+print("🎩 Alfred's Response:")
+print(response['messages'][-1].content)
+```
+
+Ожидаемый результат
+
+```
+🎩 Alfred's Response:
+Lady Ada Lovelace is an esteemed mathematician and pioneer in computing, often celebrated as the first computer programmer due to her work on Charles Babbage's Analytical Engine.
+```
+
+Посмотрим, что происходит на последнем шаге.
+
+- Инициализируем модель Hugging Face с помощью класса `HuggingFaceEndpoint`. Создаём интерфейс чата и подключаем инструменты.
+- Строим граф Альфреда с помощью `StateGraph`. В графе два узла, `assistant` и `tools`, связанные рёбрами.
+- Просим Альфреда найти сведения о гостье по имени «Lady Ada Lovelace».
+
+</hfoption>
+</hfoptions>
+
+## Пример диалога
+
+На приёме у вас с Альфредом может состояться такой разговор.
+
+**Вы** — Альфред, кто этот господин, который беседует с послом?
+
+**Альфред** *(быстро просматривает базу гостей)* — Это доктор Никола Тесла, сэр. Вы дружите ещё с университетских времён. Недавно он запатентовал новую систему беспроводной передачи энергии и будет рад обсудить её с вами. Кстати, он обожает голубей. Вот вам и тема для светской беседы.
+
+```json
+{
+    "name": "Dr. Nikola Tesla",
+    "relation": "old friend from university days",
+    "description": "Dr. Nikola Tesla is an old friend from your university days. He's recently patented a new wireless energy transmission system and would be delighted to discuss it with you. Just remember he's passionate about pigeons, so that might make for good small talk.",
+    "email": "nikola.tesla@gmail.com"
+}
+```
+
+## Как развить проект
+
+Теперь Альфред умеет искать сведения о гостях. Подумайте, как ещё можно улучшить систему.
+
+1. **Усовершенствуйте поиск**, например с помощью библиотеки [sentence-transformers](https://www.sbert.net/).
+2. **Добавьте память диалога**, чтобы Альфред помнил предыдущие разговоры.
+3. **Подключите поиск в интернете**, чтобы узнавать последние новости о малознакомых гостях.
+4. **Объедините несколько индексов**, чтобы получать более полные сведения из проверенных источников.
+
+Теперь Альфред с лёгкостью ответит на вопросы о гостях, и ваш приём наверняка запомнится всем как самое изысканное и приятное событие века!
+
+> [!TIP]
+> Попробуйте доработать инструмент поиска так, чтобы он ещё и предлагал темы для разговора с учётом интересов и биографии каждого гостя. Что для этого придётся изменить?
+>
+> Когда закончите, поместите реализацию инструмента поиска сведений о гостях в файл <code>retriever.py</code>.
