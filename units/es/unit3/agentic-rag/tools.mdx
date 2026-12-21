@@ -194,7 +194,7 @@ class HubStatsTool(Tool):
     def forward(self, author: str):
         try:
             # Listar modelos del autor especificado, ordenados por descargas
-            models = list(list_models(author=author, sort="downloads", direction=-1, limit=1))
+            models = list(list_models(author=author, sort="downloads", limit=1))
             
             if models:
                 model = models[0]
@@ -229,7 +229,7 @@ def get_hub_stats(author: str) -> str:
     """Obtiene el modelo más descargado de un autor específico en Hugging Face Hub."""
     try:
         # Listar modelos del autor especificado, ordenados por descargas
-        models = list(list_models(author=author, sort="downloads", direction=-1, limit=1))
+        models = list(list_models(author=author, sort="downloads", limit=1))
 
         if models:
             model = models[0]
@@ -263,7 +263,7 @@ def get_hub_stats(author: str) -> str:
     """Obtiene el modelo más descargado de un autor específico en Hugging Face Hub."""
     try:
         # Listar modelos del autor especificado, ordenados por descargas
-        models = list(list_models(author=author, sort="downloads", direction=-1, limit=1))
+        models = list(list_models(author=author, sort="downloads", limit=1))
 
         if models:
             model = models[0]
