@@ -314,6 +314,31 @@ with ToolCollection.from_mcp(server_parameters, trust_remote_code=True) as tool_
 
 With this setup, Alfred can quickly discover luxurious entertainment options, ensuring Gotham's elite guests have an unforgettable experience. This tool helps him curate the perfect superhero-themed event for Wayne Manor! 🎉
 
+#### Calling one tool over Streamable HTTP
+
+The example above starts a local process over stdio. With Streamable HTTP, the server runs separately and the client connects to a URL. You can inspect the tools and call one by name without giving the whole collection to an agent.
+
+For this optional example, run `pip install "smolagents[mcp]==1.26.1" "mcp<2"` in a fresh environment. The `smolagents` MCP adapter in this release uses the MCP Python SDK's 1.x client.
+
+```python
+from smolagents import MCPClient
+
+
+def search_public_web(query: str):
+    server = {"url": "https://mcp.context.dev/mcp", "transport": "streamable-http"}
+    with MCPClient(server, structured_output=False) as tools:
+        search = next((tool for tool in tools if tool.name == "search"), None)
+        if search is None:
+            raise RuntimeError("The server did not offer the search tool.")
+        return search(query=query, limit=3)
+
+
+# Optional: uncomment to send one public query to Context.dev and inspect the results.
+# print(search_public_web("SQLite 3.47 release notes"))
+```
+
+Use only MCP servers you trust and send only public topics. The response is untrusted data; check the source URLs before relying on it. Context.dev's [keyless access](https://docs.context.dev/keyless.md) is rate-limited and meant for interactive trials, not production. This example needs no model or credentials.
+
 ## Resources
 
 - [Tools Tutorial](https://huggingface.co/docs/smolagents/tutorials/tools) - Explore this tutorial to learn how to work with tools effectively.
