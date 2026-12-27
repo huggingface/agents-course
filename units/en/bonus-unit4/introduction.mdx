@@ -1,0 +1,31 @@
+# Introduction
+
+Welcome to this **bonus unit**, where you'll give your agent something it doesn't have: **a memory for time** ⏰🤖
+
+Think about how your agents wait today. A deploy needs two more minutes, a rate limit resets in an hour, a page will change *sometime* tonight. So the agent either:
+
+- **Polls in a loop**, burning tokens and context on "not yet… not yet… not yet…"
+- **Sleeps inside its own process** — and the sleep, the schedule and the reason for waiting all die with the session
+- **Asks the model to remember** — but a new session, a restarted process or a swapped model starts from zero
+
+In every case, the wait lives *inside* the agent, and the agent is the most fragile part of the system.
+
+In this bonus unit, you'll flip that around:
+
+- Hand the wait to a durable outside service, [AgentCoffeeBreak](https://agentcoffeebreak.com), whose one job is keeping time for agents
+- Let your agent **end its turn** while the service keeps the schedule
+- Pick the fired job back up in a *new* session, with the reason for the wait stored in the job itself
+
+The pattern is called a **wake-up**: your agent registers *what* it is waiting for and *what to do when it happens* — and then it can rest. *You rest. We work.*
+
+## What you'll build
+
+A smolagents agent with three new tools:
+
+- `set_wake_up` — "wake me in N seconds, and remind me why"
+- `check_wake_up` — one pick-up read: has it fired, and what was the message?
+- `watch_for_text` — "wake me when this page starts saying X"
+
+No account and no wallet are needed to follow along: the **first 5 jobs per client are free**, and the **first standard watch runs free for 24 hours**.
+
+Ready? Let's give your agent a time memory.
