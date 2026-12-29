@@ -50,7 +50,7 @@ LLM 应该使用这些工具在比赛中做出决策。
 
 ### 🧠 核心逻辑
 
-- `choose_move(battle: Battle)`: 这是每回合调用的主要方法。它接收一个`Battle`对象并基于 LLM 的输出返回一个动作字符串。
+- `choose_move(battle: Battle)`: 这是每回合调用的主要方法。它接收一个`Battle`对象并基于 LLM 的输出返回一个 `BattleOrder` 对象。
 
 ### 🔧 关键内部方法
 
@@ -147,7 +147,7 @@ class LLMAgentBase(Player):
                 return pkmn
         return None
 
-    async def choose_move(self, battle: Battle) -> str:
+    async def choose_move(self, battle: Battle) -> BattleOrder:
         battle_state_str = self._format_battle_state(battle)
         decision_result = await self._get_llm_decision(battle_state_str)
         print(decision_result)
@@ -203,7 +203,7 @@ class LLMAgentBase(Player):
                  return self.choose_random_move(battle)
             else:
                  print("AI Fallback: No moves or switches available. Using Struggle/Default.")
-                 return self.choose_default_move(battle)
+                 return self.choose_default_move()
 
     async def _get_llm_decision(self, battle_state: str) -> Dict[str, Any]:
         raise NotImplementedError("Subclasses must implement _get_llm_decision")
