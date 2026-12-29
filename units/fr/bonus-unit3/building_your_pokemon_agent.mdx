@@ -50,7 +50,7 @@ Le LLM devrait utiliser ces outils pour prendre des décisions pendant un match.
 
 ### 🧠 Logique centrale
 
-- `choose_move(battle: Battle)` : La méthode principale invoquée à chaque tour. Elle prend un objet `Battle` et retourne une chaîne d'action basée sur la sortie du LLM.
+- `choose_move(battle: Battle)` : La méthode principale invoquée à chaque tour. Elle prend un objet `Battle` et retourne un objet `BattleOrder` basée sur la sortie du LLM.
 
 ### 🔧 Méthodes internes clés
 
@@ -147,7 +147,7 @@ class LLMAgentBase(Player):
                 return pkmn
         return None
 
-    async def choose_move(self, battle: Battle) -> str:
+    async def choose_move(self, battle: Battle) -> BattleOrder:
         battle_state_str = self._format_battle_state(battle)
         decision_result = await self._get_llm_decision(battle_state_str)
         print(decision_result)
@@ -203,7 +203,7 @@ class LLMAgentBase(Player):
                  return self.choose_random_move(battle)
             else:
                  print("AI Fallback: No moves or switches available. Using Struggle/Default.")
-                 return self.choose_default_move(battle)
+                 return self.choose_default_move()
 
     async def _get_llm_decision(self, battle_state: str) -> Dict[str, Any]:
         raise NotImplementedError("Subclasses must implement _get_llm_decision")
