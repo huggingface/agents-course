@@ -213,6 +213,8 @@ calculadora_tool = Tool(
 <summary> código del decorador</summary>
 
 ```python
+import inspect
+
 def tool(func):
     """
     Un decorador que crea una instancia de Tool a partir de la función dada.
@@ -280,7 +282,7 @@ La descripción se **inyecta** en el prompt del sistema. Tomando el ejemplo con 
 
 <img src="https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit1/Agent_system_prompt_tools.png" alt="Prompt del sistema para herramientas"/>
 
-En la sección [Acciones](actions.mdx), aprenderemos más sobre cómo un Agente puede **Llamar** a esta herramienta que acabamos de crear.
+En la sección [Acciones](actions), aprenderemos más sobre cómo un Agente puede **Llamar** a esta herramienta que acabamos de crear.
 
 ---
 
@@ -294,6 +296,6 @@ Para resumir, aprendimos:
 
 - *Por qué las Herramientas son Esenciales*: Permiten a los Agentes superar las limitaciones del entrenamiento estático del modelo, manejar tareas en tiempo real y realizar acciones especializadas.
 
-Ahora, podemos pasar al [Flujo de Trabajo del Agente](agent-steps-and-structure.mdx) donde verás cómo un Agente observa, piensa y actúa. Esto **reúne todo lo que hemos cubierto hasta ahora** y prepara el escenario para crear tu propio Agente de IA completamente funcional.
+Ahora, podemos pasar al [Flujo de Trabajo del Agente](agent-steps-and-structure) donde verás cómo un Agente observa, piensa y actúa. Esto **reúne todo lo que hemos cubierto hasta ahora** y prepara el escenario para crear tu propio Agente de IA completamente funcional.
 
 Pero primero, ¡es hora de otro cuestionario corto!

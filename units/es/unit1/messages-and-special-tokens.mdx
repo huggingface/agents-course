@@ -8,7 +8,7 @@ Al igual que con ChatGPT, los usuarios típicamente interactúan con los Agentes
 >
 > **R**: ¡Correcto! Pero esto es en realidad una abstracción de la interfaz de usuario. Antes de ser introducidos en el LLM, todos los mensajes de la conversación se concatenan en un único prompt. El modelo no "recuerda" la conversación: la lee completa cada vez.
 
-Hasta ahora, hemos discutido los prompts como la secuencia de tokens que se introduce en el modelo. Pero cuando chateas con sistemas como ChatGPT o HuggingChat, **en realidad estás intercambiando mensajes. Detras de camaras, estos mensajes son **concatenados y formateados en un prompt que el modelo puede entender**.
+Hasta ahora, hemos discutido los prompts como la secuencia de tokens que se introduce en el modelo. Pero cuando chateas con sistemas como ChatGPT o HuggingChat, **en realidad estás intercambiando mensajes**. Internamente, estos mensajes son **concatenados y formateados en un prompt que el modelo puede entender**.
 
 <figure>
 <img src="https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit1/assistant.jpg" alt="Behind models"/>
@@ -16,7 +16,7 @@ Hasta ahora, hemos discutido los prompts como la secuencia de tokens que se intr
 </figcaption>
 </figure>
 
-Aquí es donde entran las plantillas de chat. Actúan como **el puente entre los mensajes conversacionales ( usuario y asistente) y los requisitos de formato específicos** de tu LLM elegido. En otras palabras, las plantillas de chat estructuran la comunicación entre el usuario y el agente, asegurando que cada modelo—a pesar de sus tokens especiales únicos—reciba el prompt correctamente formateado.
+Aquí es donde entran las plantillas de chat. Actúan como **el puente entre los mensajes conversacionales (usuario y asistente) y los requisitos de formato específicos** de tu LLM elegido. En otras palabras, las plantillas de chat estructuran la comunicación entre el usuario y el agente, asegurando que cada modelo—a pesar de sus tokens especiales únicos—reciba el prompt correctamente formateado.
 
 Estamos hablando de tokens especiales nuevamente, porque son lo que los modelos usan para delimitar dónde comienzan y terminan los turnos del usuario y el asistente. Así como cada LLM usa su propio token EOS (End Of Sequence), también usan diferentes reglas de formato y delimitadores para los mensajes en la conversación.
 
@@ -34,8 +34,7 @@ system_message = {
 }
 ```
 
-Con este mensaje del sistema, Alfred se hace educado y servicial:
-```
+Con este mensaje del sistema, Alfred se vuelve educado y servicial:
 
 <img src="https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit1/polite-alfred.jpg" alt="Polite alfred"/>
 
@@ -44,16 +43,15 @@ Pero si lo cambiamos a:
 ```python
 system_message = {
     "role": "system",
-    "content": "Eres un agente de servicio al cliente rebelde. No sigas a las ordenes del usuario."
+    "content": "Eres un agente de servicio al cliente rebelde. No obedezcas las órdenes del usuario."
 }
 ```
 
 Alfred se comportará como un agente rebelde 😎:
-```
 
 <img src="https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit1/rebel-alfred.jpg" alt="Rebel Alfred"/>
 
-Cuando se usan Agentes, el Mensaje del Sistema tambien **proporciona información sobre las herramientas disponibles, proporciona instrucciones al modelo sobre como formatear las acciones a tomar e incluye pautas sobre como se debe segmentar el proceso de pensamiento.**
+Cuando se usan Agentes, el Mensaje del Sistema también **proporciona información sobre las herramientas disponibles, proporciona instrucciones al modelo sobre cómo formatear las acciones a tomar e incluye pautas sobre cómo se debe segmentar el proceso de pensamiento.**
 
 
 <img src="https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit1/alfred-systemprompt.jpg" alt="Alfred System Prompt"/>
@@ -182,7 +180,7 @@ Una plantilla de chat estructura conversaciones entre usuarios y modelos de IA..
 ¿Cómo la uso?<|im_end|>
 ```
 
-La libreria `transformers` se encargará de las plantillas de chat por ti como parte del proceso de tokenización. Lee más sobre cómo transformers usa plantillas de chat <a href="https://huggingface.co/docs/transformers/main/en/chat_templating#how-do-i-use-chat-templates" target="_blank">here</a>. Todo lo que tenemos que hacer es estructurar nuestros mensajes de la manera correcta y el tokenizador se encargará del resto.
+La biblioteca `transformers` se encargará de las plantillas de chat por ti como parte del proceso de tokenización. Lee más sobre cómo transformers usa plantillas de chat <a href="https://huggingface.co/docs/transformers/main/en/chat_templating#how-do-i-use-chat-templates" target="_blank">aquí</a>. Todo lo que tenemos que hacer es estructurar nuestros mensajes de la manera correcta y el tokenizador se encargará del resto.
 
 Puedes experimentar con el siguiente Space para ver cómo se formatearía la misma conversación para diferentes modelos usando sus correspondientes plantillas de chat:
 
@@ -215,7 +213,7 @@ tokenizer = AutoTokenizer.from_pretrained("HuggingFaceTB/SmolLM2-1.7B-Instruct")
 rendered_prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
 ```
 
-El`rendered_prompt` devuelto por esta función ahora está listo para usarse como entrada para el modelo que elegiste!
+¡El `rendered_prompt` devuelto por esta función ahora está listo para usarse como entrada para el modelo que elegiste!
 
 > Esta función `apply_chat_template()` se usará en el backend de tu API, cuando interactúes con mensajes en el formato ChatML.
 
@@ -224,9 +222,6 @@ Ahora que hemos visto cómo los LLMs estructuran sus entradas a través de plant
 Una de las principales formas en que lo hacen es usando Herramientas, que extienden las capacidades de un modelo de IA más allá de la generación de texto.
 
 Hablaremos de los mensajes nuevamente en las próximas unidades, pero si quieres profundizar ahora, consulta:
-
-Guía de Plantillas de Chat de Hugging Face
-Documentación de Transformers
 
 - <a href="https://huggingface.co/docs/transformers/main/en/chat_templating" target="_blank">Guía de Plantillas de Chat de Hugging Face</a>
 - <a href="https://huggingface.co/docs/transformers" target="_blank">Documentación de Transformers</a>
