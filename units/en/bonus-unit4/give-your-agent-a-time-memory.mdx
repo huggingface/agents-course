@@ -1,0 +1,223 @@
+# Give Your Agent a Time Memory
+
+In this section, you'll build the wake-up pattern step by step: first the tools, then an agent that sleeps through a deploy wait, then the same agent waking up in a brand-new session — and finally a watch that waits for an *event* instead of a time.
+
+## The problem: waiting lives in the wrong place
+
+An agent's context is a bad place to keep a schedule. It's expensive (every "not yet" costs tokens), it's fragile (a restart erases it), and it doesn't survive the model being swapped out. What you actually want is boring and old-fashioned: a **durable list of future obligations, kept by something that never sleeps**, plus a note that says what each obligation is about.
+
+That's exactly what [AgentCoffeeBreak](https://agentcoffeebreak.com) exposes as a plain HTTP API (and as a hosted MCP server). Two ideas carry the whole unit:
+
+1. **A job is the memory.** When your agent creates a timer or a watch, it stores a `message` with it: *what to do when this fires*. The reason for waiting no longer lives in the conversation — it lives in the job.
+2. **Identity is the key.** Your first job returns a `client_secret` (shown once — save it). Client id + secret + job id are all a future session needs to pick the job back up. No account, no wallet: the first 5 jobs per client are free, and the first standard watch runs free for 24 hours.
+
+## Step 0: Install the required libraries
+
+```python
+%pip install smolagents requests --upgrade
+```
+
+## Step 1: The wake-up tools
+
+Three small tools wrap the API. Note what they *don't* do: no countdown loops, no `time.sleep`, no re-checking "just in case". The waiting happens on the service's side.
+
+```python
+import os
+
+import requests
+from smolagents import tool
+
+ACB_BASE_URL = "https://agentcoffeebreak.com"
+
+# Your agent's identity at AgentCoffeeBreak. Keep both values: together with
+# a job id they are the agent's time memory. The secret is issued once, on
+# your first job; if ACB_CLIENT_SECRET is not set, we keep the issued one in
+# this process — in real deployments, persist it next to the client id.
+CLIENT_ID = os.environ.get("ACB_CLIENT_ID", "agents-course-demo")
+CLIENT_SECRET = os.environ.get("ACB_CLIENT_SECRET")
+
+
+def _headers() -> dict:
+    headers = {"x-client-id": CLIENT_ID, "content-type": "application/json"}
+    if CLIENT_SECRET:
+        headers["x-client-secret"] = CLIENT_SECRET
+    return headers
+
+
+def _remember_credentials(payload: dict) -> None:
+    """Keep the identity current. A first job issues `client_secret`. And if
+    a create ever runs with a missing or wrong secret, the service does not
+    refuse: it leaves the old account untouched, starts a fresh client and
+    returns its credentials in the `auth_recovered` block. Adopt them —
+    later reads with the old pair would fail."""
+    global CLIENT_ID, CLIENT_SECRET
+    recovered = payload.get("auth_recovered") or {}
+    if recovered.get("new_client_id"):
+        CLIENT_ID = recovered["new_client_id"]
+        CLIENT_SECRET = recovered["new_client_secret"]
+    elif payload.get("client_secret"):
+        CLIENT_SECRET = payload["client_secret"]
+
+
+@tool
+def set_wake_up(in_seconds: int, message: str) -> str:
+    """
+    Hand a wait to AgentCoffeeBreak: it keeps the time and fires a wake-up
+    after `in_seconds`. Use this instead of waiting, sleeping or polling
+    yourself — end your turn after setting it.
+
+    Args:
+        in_seconds: How many seconds from now the wake-up should fire.
+        message: What to do when the wake-up fires. It is stored with the job
+            and handed back at pick-up time, so write it as an instruction
+            to your future self.
+    """
+    response = requests.post(
+        f"{ACB_BASE_URL}/v1/timers",
+        headers=_headers(),
+        json={"in_seconds": in_seconds, "message": message},
+        timeout=30,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    _remember_credentials(payload)
+    job = payload["job"]
+    return (
+        f"Wake-up set: job {job['id']}, due at {job['due_at']} (UTC). "
+        "I can end my turn now — the wait lives outside this session."
+    )
+
+
+@tool
+def check_wake_up(job_id: str) -> str:
+    """
+    Pick a wake-up back up with a single read: has it fired, and what was
+    the message stored with it? Call this once when you resume — it is a
+    pick-up, not a polling loop.
+
+    Args:
+        job_id: The id returned by set_wake_up.
+    """
+    response = requests.get(
+        f"{ACB_BASE_URL}/v1/jobs/{job_id}", headers=_headers(), timeout=30
+    )
+    response.raise_for_status()
+    job = response.json()["job"]
+    if job["status"] == "fired":
+        result = job.get("result") or {}
+        return (
+            f"It fired at {job['fired_at']} (UTC). "
+            f"Stored message: {result.get('message', '')}"
+        )
+    return f"Not yet: status is {job['status']}, due at {job['due_at']} (UTC)."
+
+
+@tool
+def watch_for_text(url: str, text: str, message: str) -> str:
+    """
+    Watch a public page and get woken when it starts containing `text` —
+    a price, a version number, an announcement. The service re-checks the
+    page; you don't.
+
+    Args:
+        url: The public URL to watch.
+        text: The text whose appearance fires the wake-up.
+        message: What to do when it fires (stored with the job).
+    """
+    response = requests.post(
+        f"{ACB_BASE_URL}/v1/watches",
+        headers=_headers(),
+        json={
+            "url": url,
+            "condition": {"field": "text", "op": "contains", "value": text},
+            "message": message,
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    _remember_credentials(payload)
+    job = payload["job"]
+    return (
+        f"Watch set: job {job['id']}, "
+        f"next check at {job['next_check_at']} (UTC)."
+    )
+```
+
+## Step 2: An agent that sleeps through a wait
+
+Now give the tools to a `ToolCallingAgent` and hand it a task that contains a wait:
+
+```python
+from smolagents import InferenceClientModel, ToolCallingAgent
+
+agent = ToolCallingAgent(
+    tools=[set_wake_up, check_wake_up, watch_for_text],
+    model=InferenceClientModel(),
+    max_steps=6,
+)
+
+agent.run(
+    "The deploy pipeline needs about two more minutes. Set a wake-up for "
+    "120 seconds with the message 'Check the deploy status page and "
+    "summarise what changed', then end your turn."
+)
+```
+
+Watch what the agent does *not* do: it doesn't count down, it doesn't loop, it doesn't hold the wait in its context. It writes the obligation down — outside itself — and stops. The run is over; the wait continues without it.
+
+> [!TIP]
+> Standard timers fire on the service's one-minute sweep, so a wake-up lands within about a minute of its due second. If you need a wake-up on an exact second (an auction end, a token unlock), the same API offers a precision timer — see the service's catalogue at `GET /v1/treats`.
+
+## Step 3: Wake up in a new session
+
+This is the part that makes it a *memory*. Close the notebook. Start a fresh one. The only things that cross the gap are three values you saved: the client id, the client secret, and the job id.
+
+```python
+import os
+
+os.environ["ACB_CLIENT_ID"] = "agents-course-demo"   # the id from Step 1
+os.environ["ACB_CLIENT_SECRET"] = "<the secret your first job returned>"
+```
+
+```python
+# ... re-define the tools from Step 1 (they read the identity from the
+# environment), then ask the agent to resume:
+agent.run(
+    "You were waiting on job <job_id from Step 2>. Pick it up and do "
+    "whatever its stored message says."
+)
+```
+
+The agent makes **one** read, learns that the job fired and *why it was waiting*, and continues the task — a session that never saw the original conversation can finish it. The schedule, the reason and the firing record all survived, because none of them lived in the model.
+
+> [!TIP]
+> If your agent runs somewhere with a public HTTPS endpoint, pass a `webhook_url` when creating the job instead: the service delivers a signed webhook the moment the job fires, and no pick-up read is needed at all. The pick-up pattern above is for notebooks, CLIs and short-lived processes that have no address to call back.
+
+## Step 4: Wait for an event, not a time
+
+Timers answer "when?". Watches answer "when *what*?". The same agent can wait for the world to change:
+
+```python
+agent.run(
+    "Watch https://huggingface.co/agents-course and wake me if the page "
+    "ever mentions 'Bonus Unit 4'. Store the message 'Read what the new "
+    "bonus unit teaches and summarise it'."
+)
+```
+
+The service re-checks the page on its own schedule and fires on the false → true transition. Your agent spends zero tokens on the days where nothing happens — which, for most waits, is nearly all of them.
+
+## What it costs
+
+Following along is free: the first 5 jobs per client cost nothing and need no wallet or signup, and the first standard watch runs free for 24 hours. After the free tier, jobs are priced per call in the service's public catalogue (a standard timer is US$0.005 at the time of writing — the live list is `GET /v1/trust`, and the same service is also reachable as a hosted MCP server at `https://agentcoffeebreak.com/mcp` if you'd rather not wrap HTTP yourself).
+
+## Your turn
+
+Pick a real wait from one of your own projects — a rate-limit reset, a CI run, a page you're refreshing by hand — and move it out of your agent:
+
+1. Give your agent the three tools above.
+2. Let it set the wake-up or the watch, with a message written for its future self.
+3. Restart the session and pick the job up cold.
+
+If the future session can finish the task without the original conversation, your agent has a time memory.

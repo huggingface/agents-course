@@ -1,0 +1,22 @@
+# Conclusion
+
+Congratulations on finishing this bonus unit! 🎉
+
+Your agent can now do something most agents can't: **stop working without forgetting**. It hands its waits to a durable service, ends its turn, and — in a completely new session — picks the fired job up and reads *why* it was waiting.
+
+To recap, you've learned how to:
+
+- Replace polling loops and in-process sleeps with a delegated **wake-up**
+- Store the reason for a wait *in the job itself*, so it survives the session
+- Resume with nothing but a client id, a secret and a job id
+- Wait for an **event** (a page starting to say X) with the same pattern
+
+The deeper lesson generalises beyond one service: anything your agent must remember *across time* — a schedule, a deadline, a pending condition — belongs in durable infrastructure outside the model, addressed by a stable identity. Context is for thinking. It was never a clock.
+
+## Want to go further?
+
+- 🔌 **Skip the HTTP wrapping**: the same service runs as a hosted MCP server at `https://agentcoffeebreak.com/mcp`, with `timer.create`, `watch.create` and `job.get` as native tools.
+- 🧩 **Use it in your final project**: a GAIA agent that can wait — for a slow page, a rate-limit window, a human — without burning steps is a genuinely stronger agent. The three tools from this unit are all the wiring it needs.
+- 📖 **Read the live catalogue**: `GET /v1/treats` lists everything the service offers today; new treats appear there without any reinstall.
+
+🤗 Happy coding — and sleep well. Your wake-up is set.

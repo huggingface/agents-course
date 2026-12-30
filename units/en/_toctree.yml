@@ -170,3 +170,12 @@
     title: Launching Your Pokémon Battle Agent
   - local: bonus-unit3/conclusion
     title: Conclusion
+
+- title: Bonus Unit 4. Give Your Agent a Time Memory
+  sections:
+  - local: bonus-unit4/introduction
+    title: Introduction
+  - local: bonus-unit4/give-your-agent-a-time-memory
+    title: Give Your Agent a Time Memory
+  - local: bonus-unit4/conclusion
+    title: Conclusion
