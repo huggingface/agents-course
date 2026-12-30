@@ -203,26 +203,28 @@ def multiply(a: int, b: int) -> int:
 
 llm = HuggingFaceInferenceAPI(model_name="Qwen/Qwen2.5-Coder-32B-Instruct")
 
-# we can pass functions directly without FunctionTool -- the fn/docstring are parsed for the name/description
-multiply_agent = ReActAgent(
-    name="multiply_agent",
-    description="Is able to multiply two integers",
-    system_prompt="A helpful assistant that can use a tool to multiply numbers.",
-    tools=[multiply],
-    llm=llm,
-)
+# ReActAgent uses each function's name and docstring to describe the tool.
+def create_agents(llm, add_tool, multiply_tool):
+    multiply_agent = ReActAgent(
+        name="multiply_agent",
+        description="Is able to multiply two integers",
+        system_prompt="A helpful assistant that can use a tool to multiply numbers.",
+        tools=[multiply_tool],
+        llm=llm,
+    )
 
-addition_agent = ReActAgent(
-    name="add_agent",
-    description="Is able to add two integers",
-    system_prompt="A helpful assistant that can use a tool to add numbers.",
-    tools=[add],
-    llm=llm,
-)
+    addition_agent = ReActAgent(
+        name="add_agent",
+        description="Is able to add two integers",
+        system_prompt="A helpful assistant that can use a tool to add numbers.",
+        tools=[add_tool],
+        llm=llm,
+    )
+    return [multiply_agent, addition_agent]
 
 # Create the workflow
 workflow = AgentWorkflow(
-    agents=[multiply_agent, addition_agent],
+    agents=create_agents(llm, add, multiply),
     root_agent="multiply_agent",
 )
 
@@ -233,7 +235,7 @@ response = await workflow.run(user_msg="Can you add 5 and 3?")
 Agent tools can also modify the workflow state we mentioned earlier. Before starting the workflow, we can provide an initial state dict that will be available to all agents.
 The state is stored in the state key of the workflow context. It will be injected into the state_prompt which augments each new user message.
 
-Let's inject a counter to count function calls by modifying the previous example:
+Let's count how often the agents call `add` or `multiply`. Each agent keeps the functions it received when it was created. After redefining the tools, call `create_agents` again so the agents use the versions that update the counter.
 
 ```python
 from llama_index.core.workflow import Context
@@ -257,10 +259,8 @@ async def multiply(ctx: Context, a: int, b: int) -> int:
 
     return a * b
 
-...
-
 workflow = AgentWorkflow(
-    agents=[multiply_agent, addition_agent],
+    agents=create_agents(llm, add, multiply),
     root_agent="multiply_agent",
     initial_state={"num_fn_calls": 0},
     state_prompt="Current state: {state}. User message: {msg}",
@@ -268,12 +268,14 @@ workflow = AgentWorkflow(
 
 # run the workflow with context
 ctx = Context(workflow)
-response = await workflow.run(user_msg="Can you add 5 and 3?", ctx=ctx)
+response = await workflow.run(user_msg="Use the add tool to add 5 and 3.", ctx=ctx)
 
 # pull out and inspect the state
 state = await ctx.store.get("state")
 print(state["num_fn_calls"])
 ```
+
+If the agent calls `add` once, the counter prints `1`. If it answers without calling either tool, the counter stays at `0`.
 
 Congratulations! You have now mastered the basics of Agents in LlamaIndex! 🎉
 
