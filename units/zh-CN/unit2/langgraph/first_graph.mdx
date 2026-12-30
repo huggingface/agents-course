@@ -29,7 +29,7 @@
 ```python
 import os
 from typing import TypedDict, List, Dict, Any, Optional
-from langgraph.graph import StateGraph, END
+from langgraph.graph import StateGraph, START, END
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, AIMessage
 ```
@@ -45,9 +45,11 @@ class EmailState(TypedDict):
     
     # 分析与决策
     is_spam: Optional[bool]
+    spam_reason: Optional[str]
+    email_category: Optional[str]
     
     # 响应生成
-    draft_response: Optional[str]
+    email_draft: Optional[str]
     
     # 处理元数据
     messages: List[Dict[str, Any]]  # 跟踪与 LLM 的对话以进行分析
@@ -165,7 +167,7 @@ def draft_response(state: EmailState):
     
     # 返回状态更新
     return {
-        "draft_response": response.content,
+        "email_draft": response.content,
         "messages": new_messages
     }
 
@@ -179,7 +181,7 @@ def notify_mr_hugg(state: EmailState):
     print(f"Category: {state['email_category']}")
     print("\nI've prepared a draft response for your review:")
     print("-"*50)
-    print(state["draft_response"])
+    print(state["email_draft"])
     print("="*50 + "\n")
     
     # 我们已处理完这封电子邮件
@@ -217,6 +219,7 @@ email_graph.add_node("draft_response", draft_response)
 email_graph.add_node("notify_mr_hugg", notify_mr_hugg)
 
 # 添加 edges - 定义流程
+email_graph.add_edge(START, "read_email")
 email_graph.add_edge("read_email", "classify_email")
 
 # 从 classify_email 添加条件分支
@@ -266,7 +269,7 @@ legitimate_result = compiled_graph.invoke({
     "is_spam": None,
     "spam_reason": None,
     "email_category": None,
-    "draft_response": None,
+    "email_draft": None,
     "messages": []
 })
 
@@ -277,7 +280,7 @@ spam_result = compiled_graph.invoke({
     "is_spam": None,
     "spam_reason": None,
     "email_category": None,
-    "draft_response": None,
+    "email_draft": None,
     "messages": []
 })
 ```
@@ -315,7 +318,7 @@ langfuse_handler = CallbackHandler()
 
 # 处理合法电子邮件
 legitimate_result = compiled_graph.invoke(
-    input={"email": legitimate_email, "is_spam": None, "spam_reason": None, "email_category": None, "draft_response": None, "messages": []},
+    input={"email": legitimate_email, "is_spam": None, "spam_reason": None, "email_category": None, "email_draft": None, "messages": []},
     config={"callbacks": [langfuse_handler]}
 )
 ```
