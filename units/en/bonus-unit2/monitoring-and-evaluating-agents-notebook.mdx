@@ -429,6 +429,63 @@ Then compare them side-by-side in your observability tool:
 ![Dataset run comparison](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/bonus-unit2/dataset-run-comparison.png)
 
 
+## Optional exercise: Can an agent resume without creating a second ticket?
+
+Imagine a support agent calls a tool to open a ticket. The tool succeeds, but the agent stops before telling the user. A retry might produce a perfectly good final answer while opening **two tickets**. How would you catch that in an evaluation?
+
+Run this cell in plain Python. The checkpoint records the agent's next action before the tool runs. The list represents the tool's record of committed tickets. The receipt is the result the agent can reuse after an interruption.
+
+```python
+def open_ticket(step_id, tickets, receipts):
+    ticket_id = len(tickets) + 1
+    tickets.append((step_id, ticket_id))
+    receipts[step_id] = ticket_id
+
+
+def resume(checkpoint, tickets, receipts):
+    step_id = checkpoint["step_id"]
+    matches = [ticket for step, ticket in tickets if step == step_id]
+    if not matches:
+        open_ticket(step_id, tickets, receipts)
+    elif len(matches) > 1:
+        return "duplicate ticket"
+    elif step_id not in receipts:
+        return "missing result"
+    elif receipts[step_id] != matches[0]:
+        return "receipt mismatch"
+    return f"Opened ticket {receipts[step_id]}"
+
+
+checkpoint = {"step_id": "run-7/open-ticket"}
+step_id = checkpoint["step_id"]
+tickets, receipts = [], {}
+open_ticket(step_id, tickets, receipts)
+# Simulate a stop here, before the agent sends its final answer.
+
+print(resume(checkpoint, tickets, receipts))
+assert len(tickets) == 1
+print(resume(checkpoint, tickets, {}))
+print(resume(checkpoint, tickets, {step_id: 99}))
+assert len(tickets) == 1
+
+# Compare with a naive retry that repeats the tool call.
+open_ticket(step_id, tickets, receipts)
+print(resume(checkpoint, tickets, receipts))
+```
+
+Expected output:
+
+```text
+Opened ticket 1
+missing result
+receipt mismatch
+duplicate ticket
+```
+
+Try calling `resume` twice before the naive retry. The ticket count should stay at one. In a trace, group tool calls by the stable step ID and check both the number of committed tickets and the returned ticket ID.
+
+This simulation keeps all state in memory and runs one step at a time. Comparing a receipt with a separate record catches inconsistent values. It cannot authenticate either record or prevent concurrent writes. A real ticket service needs durable storage and an atomic way to deduplicate requests.
+
 ## Final Thoughts
 
 In this notebook, we covered how to:
