@@ -1,0 +1,221 @@
+<CourseFloatingBanner
+  classNames="absolute z-10 right-0 top-0"
+  notebooks={[
+    {label: "Google Colab", value: "https://colab.research.google.com/#fileId=https://huggingface.co/agents-course/notebooks/blob/main/unit2/smolagents/vision_agents.ipynb"},
+]}
+askForHelpUrl="http://hf.co/join/discord" />
+
+# Агенты с визуальным восприятием в smolagents
+
+> [!WARNING]
+> Для примеров из этой главы нужна мощная языковая модель зрения (VLM). Мы проверили их с GPT-4o через API.
+> Другие модели, которые можно подключить через smolagents и Hugging Face, описаны в главе <a href="./why_use_smolagents">«Зачем использовать smolagents?»</a>.
+
+Работа с изображениями позволяет агенту решать задачи, для которых одного текста мало. При просмотре веб-страниц или анализе документов часто важна визуальная информация. В `smolagents` есть встроенная поддержка языковых моделей зрения (VLM), которые позволяют агентам анализировать изображения.
+
+Допустим, Альфред, дворецкий в поместье Уэйнов, должен проверить личности гостей вечеринки. Некоторых из них он не знает в лицо. Агент на основе VLM может найти сведения о внешности гостя и использовать их для проверки. Так Альфред получит информацию, на основе которой решит, кого впустить.
+
+
+## Передаём изображения при запуске агента
+
+> [!TIP]
+> Код из этой главы можно запустить в Google Colab в <a href="https://huggingface.co/agents-course/notebooks/blob/main/unit2/smolagents/vision_agents.ipynb" target="_blank">этом блокноте</a>.
+
+Изображения передаются агенту при запуске и сохраняются как `task_images` вместе с промптом задачи. Агент обрабатывает их во время выполнения задачи.
+
+Альфреду нужно проверить личности супергероев на входе. У него есть коллекция фотографий с прошлых вечеринок, на которых указаны имена гостей. Агент может сравнить фотографию нового посетителя с этой коллекцией и помочь решить, пропускать ли его.
+
+Один гость пытается войти, но Альфред подозревает, что это Джокер, выдающий себя за Чудо-женщину. Нужно проверить его личность.
+
+Начнём с загрузки изображений. Для простоты в примере используем изображения из Википедии.
+
+```python
+from PIL import Image
+import requests
+from io import BytesIO
+
+image_urls = [
+    "https://upload.wikimedia.org/wikipedia/commons/e/e8/The_Joker_at_Wax_Museum_Plus.jpg", # Изображение Джокера
+    "https://upload.wikimedia.org/wikipedia/en/9/98/Joker_%28DC_Comics_character%29.jpg" # Изображение Джокера
+]
+
+images = []
+for url in image_urls:
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36"
+    }
+    response = requests.get(url,headers=headers)
+    image = Image.open(BytesIO(response.content)).convert("RGB")
+    images.append(image)
+```
+
+Теперь, когда изображения загружены, агент определит, кто перед ним — супергероиня Чудо-женщина или злодей Джокер.
+
+```python
+from smolagents import CodeAgent, OpenAIServerModel
+
+model = OpenAIServerModel(model_id="gpt-4o")
+
+# Создаём экземпляр агента
+agent = CodeAgent(
+    tools=[],
+    model=model,
+    max_steps=20,
+    verbosity_level=2
+)
+
+response = agent.run(
+    """
+    Describe the costume and makeup that the comic character in these photos is wearing and return the description.
+    Tell me if the guest is The Joker or Wonder Woman.
+    """,
+    images=images
+)
+```
+
+Ниже приведён результат нашего запуска. У вас он может отличаться.
+
+```python
+    {
+        'Costume and Makeup - First Image': (
+            'Purple coat and a purple silk-like cravat or tie over a mustard-yellow shirt.',
+            'White face paint with exaggerated features, dark eyebrows, blue eye makeup, red lips forming a wide smile.'
+        ),
+        'Costume and Makeup - Second Image': (
+            'Dark suit with a flower on the lapel, holding a playing card.',
+            'Pale skin, green hair, very red lips with an exaggerated grin.'
+        ),
+        'Character Identity': 'This character resembles known depictions of The Joker from comic book media.'
+    }
+```
+
+В этом запуске агент обнаружил, что посетитель выдаёт себя за другого человека. Альфред сможет остановить Джокера на входе.
+
+## Получаем изображения по ходу работы
+
+> [!TIP]
+> Код примера доступен в <a href="https://huggingface.co/agents-course/notebooks/blob/main/unit2/smolagents/vision_web_browser.py" target="_blank">этом файле Python</a>.
+
+Если гостя нет в базе, можно искать изображения и сведения о нём во внешних источниках, например в интернете.
+
+Здесь изображения добавляются в память агента по ходу выполнения. Как мы уже знаем, агенты в `smolagents` построены на классе `MultiStepAgent`, который реализует цикл ReAct. На разных этапах этого цикла в журнал попадают переменные и сведения.
+
+1. **SystemPromptStep** хранит системный промпт.
+2. **TaskStep** записывает запрос пользователя и переданные входные данные.
+3. **ActionStep** записывает действия агента и их результаты.
+
+Такой цикл позволяет агенту добавлять визуальные данные по ходу работы и адаптироваться к изменению задачи. Ниже показана уже знакомая схема, на которой видно, как шаги связаны друг с другом. При просмотре страниц агент может делать снимки экрана и сохранять их как `observation_images` в `ActionStep`.
+
+![Получение изображений во время выполнения задачи](https://huggingface.co/datasets/huggingface/documentation-images/resolve/main/blog/smolagents-can-see/diagram_adding_vlms_smolagents.png)
+
+Соберём полный пример. Альфред хочет сам выбирать, как проверять личность гостя, поэтому агент будет искать сведения в интернете. Для этого понадобятся новые инструменты, а также Selenium и Helium для автоматизации браузера. Сначала установим зависимости.
+
+```bash
+pip install "smolagents[all]" helium selenium python-dotenv
+```
+
+Для навигации по веб-страницам понадобятся инструменты вроде `search_item_ctrl_f`, `go_back` и `close_popups`. С ними агент сможет взаимодействовать со страницей примерно так же, как пользователь.
+
+```python
+@tool
+def search_item_ctrl_f(text: str, nth_result: int = 1) -> str:
+    """
+    Searches for text on the current page via Ctrl + F and jumps to the nth occurrence.
+    Args:
+        text: The text to search for
+        nth_result: Which occurrence to jump to (default: 1)
+    """
+    elements = driver.find_elements(By.XPATH, f"//*[contains(text(), '{text}')]")
+    if nth_result > len(elements):
+        raise Exception(f"Match n°{nth_result} not found (only {len(elements)} matches found)")
+    result = f"Found {len(elements)} matches for '{text}'."
+    elem = elements[nth_result - 1]
+    driver.execute_script("arguments[0].scrollIntoView(true);", elem)
+    result += f"Focused on element {nth_result} of {len(elements)}"
+    return result
+
+
+@tool
+def go_back() -> None:
+    """Goes back to previous page."""
+    driver.back()
+
+
+@tool
+def close_popups() -> str:
+    """
+    Closes any visible modal or pop-up on the page. Use this to dismiss pop-up windows! This does not work on cookie consent banners.
+    """
+    webdriver.ActionChains(driver).send_keys(Keys.ESCAPE).perform()
+```
+
+VLM понадобится функция для создания снимков экрана. Она делает снимок и сохраняет его в `step_log.observations_images = [image.copy()]`, чтобы агент мог обрабатывать изображения по мере просмотра страниц.
+
+```python
+def save_screenshot(step_log: ActionStep, agent: CodeAgent) -> None:
+    sleep(1.0)  # Ждём, пока отработают анимации JavaScript, прежде чем сделать снимок
+    driver = helium.get_driver()
+    current_step = step_log.step_number
+    if driver is not None:
+        for step_logs in agent.logs:  # Удаляем предыдущие снимки из журнала, чтобы сокращать объём данных для обработки
+            if isinstance(step_log, ActionStep) and step_log.step_number <= current_step - 2:
+                step_logs.observations_images = None
+        png_bytes = driver.get_screenshot_as_png()
+        image = Image.open(BytesIO(png_bytes))
+        print(f"Captured a browser screenshot: {image.size} pixels")
+        step_log.observations_images = [image.copy()]  # Создаём копию, чтобы изображение сохранилось
+
+    # Обновляем наблюдения, добавляя текущий URL
+    url_info = f"Current url: {driver.current_url}"
+    step_log.observations = url_info if step_logs.observations is None else step_log.observations + "\n" + url_info
+    return
+```
+
+Передаём эту функцию агенту как `step_callback`. Она вызывается в конце каждого шага, поэтому агент может регулярно делать и сохранять снимки экрана.
+
+Теперь создадим браузерного агента с визуальным восприятием. Передадим ему наши инструменты и `DuckDuckGoSearchTool`, чтобы он мог искать в интернете сведения для проверки гостей по визуальным признакам.
+
+```python
+from smolagents import CodeAgent, OpenAIServerModel, DuckDuckGoSearchTool
+model = OpenAIServerModel(model_id="gpt-4o")
+
+agent = CodeAgent(
+    tools=[DuckDuckGoSearchTool(), go_back, close_popups, search_item_ctrl_f],
+    model=model,
+    additional_authorized_imports=["helium"],
+    step_callbacks=[save_screenshot],
+    max_steps=20,
+    verbosity_level=2,
+)
+```
+
+Теперь Альфред может проверять личности гостей и решать, кого впустить на вечеринку.
+
+```python
+agent.run("""
+I am Alfred, the butler of Wayne Manor, responsible for verifying the identity of guests at party. A superhero has arrived at the entrance claiming to be Wonder Woman, but I need to confirm if she is who she says she is.
+
+Please search for images of Wonder Woman and generate a detailed visual description based on those images. Additionally, navigate to Wikipedia to gather key details about her appearance. With this information, I can determine whether to grant her access to the event.
+""" + helium_instructions)
+```
+
+В задачу мы добавили `helium_instructions`. Этот промпт управляет навигацией, чтобы агент соблюдал заданную последовательность действий при работе в браузере.
+
+На видео видно, как это работает.
+
+<iframe width="560" height="315" src="https://www.youtube.com/embed/rObJel7-OLc?si=TnNwQ8rqXqun_pqE" title="Видеопроигрыватель YouTube" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+
+Итоговый результат выглядит так.
+
+```python
+Final answer: Wonder Woman is typically depicted wearing a red and gold bustier, blue shorts or skirt with white stars, a golden tiara, silver bracelets, and a golden Lasso of Truth. She is Princess Diana of Themyscira, known as Diana Prince in the world of men.
+```
+
+Теперь у Альфреда есть агент для проверки гостей, и он может провести вечеринку в поместье Уэйнов.
+
+
+## Дополнительные материалы
+
+- [Как smolagents научился работать с изображениями](https://huggingface.co/blog/smolagents-can-see) — статья об агентах с визуальным восприятием.
+- [Автоматизация браузера с помощью агентов 🤖🌐](https://huggingface.co/docs/smolagents/examples/web_browser) — пример работы агента в браузере.
+- [Пример браузерного агента с визуальным восприятием](https://github.com/huggingface/smolagents/blob/main/src/smolagents/vision_web_browser.py) — реализация агента.

@@ -1,0 +1,66 @@
+![Баннер smolagents](https://huggingface.co/datasets/huggingface/documentation-images/resolve/main/smolagents/license_to_call.png)
+# Зачем использовать smolagents?
+
+Разберём преимущества и ограничения [smolagents](https://huggingface.co/docs/smolagents/en/index), чтобы вы могли решить, подходит ли он для ваших задач.
+
+## Что такое `smolagents`?
+
+`smolagents` — простой фреймворк для создания ИИ-агентов. Он наделяет LLM _агентностью_, то есть возможностью взаимодействовать с миром, например искать информацию или генерировать изображения.
+
+Как мы узнали в разделе 1, ИИ-агенты — это программы, которые используют LLM, чтобы на основе **наблюдений** формировать **мысли** и выполнять **действия**. Посмотрим, как это реализовано в smolagents.
+
+### Преимущества `smolagents`
+- **Простота.** Минимум кода и абстракций упрощает изучение, внедрение и расширение фреймворка.
+- **Гибкая поддержка LLM.** Можно подключать разные модели через инструменты Hugging Face и внешние API.
+- **Вызов инструментов через код.** Агенты записывают действия непосредственно в коде. Это упрощает вызов инструментов и устраняет необходимость разбирать JSON.
+- **Интеграция с Hugging Face Hub.** Пространства Gradio можно подключать как инструменты.
+
+### Когда использовать smolagents?
+
+Для каких задач преимущества smolagents особенно важны?
+
+smolagents хорошо подходит, если
+- Вам нужно **лёгкое и простое решение**.
+- Вы хотите **быстро экспериментировать** без сложной настройки.
+- В вашем приложении **простая логика**.
+
+### Действия в виде кода и JSON
+В некоторых фреймворках агенты записывают действия в JSON. В `smolagents` основной подход — **вызов инструментов через код**. Результат можно выполнить сразу, без разбора JSON и преобразования его в вызовы инструментов.
+
+На схеме показано, как работают оба подхода.
+
+![Сравнение действий в виде кода и JSON](https://huggingface.co/datasets/huggingface/documentation-images/resolve/main/transformers/code_vs_json_actions.png)
+
+Разница между этими подходами описана в [главе о действиях в разделе 1](../../unit1/actions).
+
+### Типы агентов в `smolagents`
+
+Агенты в `smolagents` работают **в несколько шагов**.
+
+На каждом шаге [`MultiStepAgent`](https://huggingface.co/docs/smolagents/main/en/reference/agents#smolagents.MultiStepAgent) выполняет два действия.
+- Формирует одну мысль.
+- Выполняет один вызов инструмента.
+
+Основной тип агента в smolagents — **[CodeAgent](https://huggingface.co/docs/smolagents/main/en/reference/agents#smolagents.CodeAgent)**. Также доступен **[ToolCallingAgent](https://huggingface.co/docs/smolagents/main/en/reference/agents#smolagents.ToolCallingAgent)**, который записывает вызовы инструментов в JSON.
+
+Каждый тип мы подробнее рассмотрим в следующих главах.
+
+> [!TIP]
+> В smolagents инструмент можно определить с помощью декоратора <code>@tool</code>, которым оборачивают функцию Python, или класса <code>Tool</code>.
+
+### Подключение моделей в `smolagents`
+`smolagents` позволяет подключить любую вызываемую модель, которая соответствует [заданным требованиям](https://huggingface.co/docs/smolagents/main/en/reference/models). Во фреймворке есть несколько готовых классов для подключения моделей.
+
+- **[TransformersModel](https://huggingface.co/docs/smolagents/main/en/reference/models#smolagents.TransformersModel)** запускает локальный пайплайн `transformers`.
+- **[InferenceClientModel](https://huggingface.co/docs/smolagents/main/en/reference/models#smolagents.InferenceClientModel)** поддерживает [бессерверный инференс](https://huggingface.co/docs/huggingface_hub/main/en/guides/inference) через [инфраструктуру Hugging Face](https://huggingface.co/docs/api-inference/index) и [сторонних провайдеров инференса](https://huggingface.co/docs/huggingface_hub/main/en/guides/inference#supported-providers-and-tasks).
+- **[LiteLLMModel](https://huggingface.co/docs/smolagents/main/en/reference/models#smolagents.LiteLLMModel)** подключает модели через [LiteLLM](https://www.litellm.ai/).
+- **[OpenAIServerModel](https://huggingface.co/docs/smolagents/main/en/reference/models#smolagents.OpenAIServerModel)** подключается к сервисам с API, совместимым с OpenAI.
+- **[AzureOpenAIServerModel](https://huggingface.co/docs/smolagents/main/en/reference/models#smolagents.AzureOpenAIServerModel)** поддерживает подключение к развёрнутым моделям в Azure OpenAI.
+
+Так разработчики могут выбирать подходящие модели и сервисы под конкретную задачу и быстро пробовать разные варианты.
+
+Теперь, когда понятно, когда пригодится smolagents, разберём библиотеку подробнее.
+
+## Материалы
+
+- [Блог о smolagents](https://huggingface.co/blog/smolagents) — введение в smolagents и вызов инструментов через код.

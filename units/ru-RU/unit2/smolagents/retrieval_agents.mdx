@@ -1,0 +1,167 @@
+<CourseFloatingBanner
+  classNames="absolute z-10 right-0 top-0"
+  notebooks={[
+    {label: "Google Colab", value: "https://colab.research.google.com/#fileId=https://huggingface.co/agents-course/notebooks/blob/main/unit2/smolagents/retrieval_agents.ipynb"},
+]}
+askForHelpUrl="http://hf.co/join/discord" />
+
+# Создаём агентные RAG-системы
+
+> [!TIP]
+> Код из этой главы можно запустить в Google Colab в <a href="https://huggingface.co/agents-course/notebooks/blob/main/unit2/smolagents/retrieval_agents.ipynb" target="_blank">этом блокноте</a>.
+
+Генерация ответа с опорой на результаты поиска (Retrieval-Augmented Generation, RAG) сочетает поиск данных и работу генеративной модели. Например, запрос пользователя отправляется в поисковую систему. Результаты поиска передаются модели вместе с исходным запросом, и модель формирует ответ с учётом найденных сведений.
+
+Агентный RAG расширяет этот подход, **сочетая автономных агентов с динамическим поиском информации**.
+
+В традиционном RAG языковая модель отвечает на запросы по найденным данным. Агентный RAG позволяет **управлять и поиском, и генерацией**, повышая эффективность и точность.
+
+Один из недостатков традиционных RAG-систем — **поиск обычно выполняется за один шаг** и опирается на прямое семантическое сходство с запросом пользователя. Из-за этого часть нужной информации может остаться незамеченной.
+
+В агентном RAG агент сам формулирует поисковые запросы, оценивает найденное и при необходимости выполняет поиск в несколько шагов. Так ответ получается полнее и точнее учитывает запрос.
+
+## Простой поиск через DuckDuckGo
+
+Создадим простого агента, который ищет в интернете через DuckDuckGo и формирует ответы на основе найденного. С помощью агентного RAG агент Альфреда сможет выполнить несколько задач.
+
+* Найти актуальные идеи для супергеройских вечеринок.
+* Уточнить результаты с учётом формата роскошного приёма.
+* Собрать найденное в полный план мероприятия.
+
+Посмотрим, как агент Альфреда это делает.
+
+```python
+from smolagents import CodeAgent, DuckDuckGoSearchTool, InferenceClientModel
+
+# Инициализируем инструмент поиска
+search_tool = DuckDuckGoSearchTool()
+
+# Инициализируем модель
+model = InferenceClientModel()
+
+agent = CodeAgent(
+    model=model,
+    tools=[search_tool],
+)
+
+# Пример использования
+response = agent.run(
+    "Search for luxury superhero-themed party ideas, including decorations, entertainment, and catering."
+)
+print(response)
+```
+
+Агент выполняет несколько шагов.
+
+1. **Анализирует запрос.** Выделяет основные требования — роскошная супергеройская вечеринка с продуманным оформлением, развлечениями и кейтерингом.
+2. **Ищет информацию.** Использует DuckDuckGo, чтобы найти актуальные сведения с учётом требований Альфреда к формату приёма.
+3. **Обобщает результаты.** Собирает сведения в единый план, по которому Альфред может организовать вечеринку.
+4. **Сохраняет найденное.** К этим сведениям можно вернуться при подготовке следующих мероприятий, чтобы не искать их заново.
+
+## Инструмент для работы с собственной базой знаний
+
+Для узкоспециализированных задач пригодится собственная база знаний. Создадим инструмент поиска по базе с идеями для вечеринок. Он будет использовать лексический поиск BM25, чтобы находить подходящие для Альфреда сведения.
+
+Векторная база данных хранит числовые представления текста и других данных — эмбеддинги, полученные с помощью моделей машинного обучения. Это позволяет искать по смыслу, сравнивая векторы в многомерном пространстве. В этом примере поиск будет лексическим, на основе BM25.
+
+Поиск по заранее собранной базе знаний даёт Альфреду актуальные для задачи сведения и помогает учесть детали мероприятия.
+
+Мы создадим инструмент, который находит идеи для вечеринки в собственной базе знаний. Для поиска и отбора лучших результатов используем BM25, а для разбиения документов на небольшие фрагменты — `RecursiveCharacterTextSplitter`.
+
+```python
+from langchain_community.docstore.document import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from smolagents import Tool
+from langchain_community.retrievers import BM25Retriever
+from smolagents import CodeAgent, InferenceClientModel
+
+class PartyPlanningRetrieverTool(Tool):
+    name = "party_planning_retriever"
+    description = "Uses BM25 lexical search to retrieve relevant party planning ideas for Alfred’s superhero-themed party at Wayne Manor."
+    inputs = {
+        "query": {
+            "type": "string",
+            "description": "The query to perform. This should be a query related to party planning or superhero themes.",
+        }
+    }
+    output_type = "string"
+
+    def __init__(self, docs, **kwargs):
+        super().__init__(**kwargs)
+        self.retriever = BM25Retriever.from_documents(
+            docs, k=5  # Извлекаем пять наиболее релевантных документов
+        )
+
+    def forward(self, query: str) -> str:
+        assert isinstance(query, str), "Your search query must be a string"
+
+        docs = self.retriever.invoke(
+            query,
+        )
+        return "\nRetrieved ideas:\n" + "".join(
+            [
+                f"\n\n===== Idea {str(i)} =====\n" + doc.page_content
+                for i, doc in enumerate(docs)
+            ]
+        )
+
+# Имитируем базу знаний о подготовке вечеринок
+party_ideas = [
+    {"text": "A superhero-themed masquerade ball with luxury decor, including gold accents and velvet curtains.", "source": "Party Ideas 1"},
+    {"text": "Hire a professional DJ who can play themed music for superheroes like Batman and Wonder Woman.", "source": "Entertainment Ideas"},
+    {"text": "For catering, serve dishes named after superheroes, like 'The Hulk's Green Smoothie' and 'Iron Man's Power Steak.'", "source": "Catering Ideas"},
+    {"text": "Decorate with iconic superhero logos and projections of Gotham and other superhero cities around the venue.", "source": "Decoration Ideas"},
+    {"text": "Interactive experiences with VR where guests can engage in superhero simulations or compete in themed games.", "source": "Entertainment Ideas"}
+]
+
+source_docs = [
+    Document(page_content=doc["text"], metadata={"source": doc["source"]})
+    for doc in party_ideas
+]
+
+# Разбиваем документы на фрагменты, чтобы повысить эффективность поиска
+text_splitter = RecursiveCharacterTextSplitter(
+    chunk_size=500,
+    chunk_overlap=50,
+    add_start_index=True,
+    strip_whitespace=True,
+    separators=["\n\n", "\n", ".", " ", ""],
+)
+docs_processed = text_splitter.split_documents(source_docs)
+
+# Создаём инструмент поиска
+party_planning_retriever = PartyPlanningRetrieverTool(docs_processed)
+
+# Инициализируем агента
+agent = CodeAgent(tools=[party_planning_retriever], model=InferenceClientModel())
+
+# Пример использования
+response = agent.run(
+    "Find ideas for a luxury superhero-themed party, including entertainment, catering, and decoration options."
+)
+
+print(response)
+```
+
+Этот агент умеет выполнять следующие действия.
+1. Сначала искать подходящие сведения в документации.
+2. Объединять сведения из базы знаний.
+3. Хранить контекст диалога в памяти.
+
+## Расширенные возможности поиска
+
+При разработке агентных RAG-систем можно использовать следующие методы.
+
+1. **Переформулирование запроса.** Агент подбирает поисковые слова так, чтобы запрос лучше соответствовал нужным документам.
+2. **Декомпозиция запроса.** Если пользователь запрашивает несколько разных сведений, агент делит исходный запрос на несколько отдельных.
+3. **Расширение запроса.** Агент составляет несколько формулировок одной и той же потребности и выполняет поиск по каждой из них.
+4. **Переранжирование.** Кросс-энкодеры точнее оценивают смысловое соответствие найденных документов поисковому запросу и позволяют изменить порядок результатов.
+5. **Многошаговый поиск.** Агент ищет несколько раз и использует первые результаты при формировании следующих запросов.
+6. **Объединение источников.** Агент может объединять данные, например из веб-поиска и локальной документации.
+7. **Проверка результатов.** Агент проверяет уместность и точность сведений, прежде чем включить их в ответ.
+
+В агентном RAG **выбор инструмента зависит от типа запроса и контекста**. Память помогает сохранять историю диалога и избегать повторного поиска. Резервные стратегии позволяют сформировать ответ, даже когда основной способ поиска не сработал. Проверка результатов помогает контролировать точность и релевантность найденного.
+
+## Материалы
+
+- [Агентный RAG с переформулированием запросов и поиском по метаданным 🚀](https://huggingface.co/learn/cookbook/agent_rag) — пример реализации на smolagents.

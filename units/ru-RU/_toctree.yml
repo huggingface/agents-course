@@ -44,6 +44,72 @@
     title: Получите свой сертификат
   - local: unit1/conclusion
     title: Заключение
+- title: Раздел 2. Фреймворки для ИИ-агентов
+  sections:
+  - local: unit2/introduction
+    title: Введение во фреймворки для ИИ-агентов
+- title: Раздел 2.1. Фреймворк smolagents
+  sections:
+  - local: unit2/smolagents/introduction
+    title: Введение в smolagents
+  - local: unit2/smolagents/why_use_smolagents
+    title: Зачем использовать smolagents?
+  - local: unit2/smolagents/quiz1
+    title: Быстрый тест 1
+  - local: unit2/smolagents/code_agents
+    title: Создаём агентов, которые пишут код
+  - local: unit2/smolagents/tool_calling_agents
+    title: Действия в виде фрагментов кода или JSON
+  - local: unit2/smolagents/tools
+    title: Инструменты
+  - local: unit2/smolagents/retrieval_agents
+    title: Создаём агентные RAG-системы
+  - local: unit2/smolagents/quiz2
+    title: Быстрый тест 2
+  - local: unit2/smolagents/multi_agent_systems
+    title: Мультиагентные системы
+  - local: unit2/smolagents/vision_agents
+    title: Агенты с визуальным восприятием и браузерные агенты
+  - local: unit2/smolagents/final_quiz
+    title: Итоговый тест
+  - local: unit2/smolagents/conclusion
+    title: Заключение
+- title: Раздел 2.2. Фреймворк LlamaIndex
+  sections:
+  - local: unit2/llama-index/introduction
+    title: Введение в LlamaIndex
+  - local: unit2/llama-index/llama-hub
+    title: Знакомство с LlamaHub
+  - local: unit2/llama-index/components
+    title: Что такое компоненты в LlamaIndex?
+  - local: unit2/llama-index/tools
+    title: Работа с инструментами в LlamaIndex
+  - local: unit2/llama-index/quiz1
+    title: Быстрый тест 1
+  - local: unit2/llama-index/agents
+    title: Работа с агентами в LlamaIndex
+  - local: unit2/llama-index/workflows
+    title: Создаём агентные рабочие процессы в LlamaIndex
+  - local: unit2/llama-index/quiz2
+    title: Быстрый тест 2
+  - local: unit2/llama-index/conclusion
+    title: Заключение
+- title: Раздел 2.3. Фреймворк LangGraph
+  sections:
+  - local: unit2/langgraph/introduction
+    title: Введение в LangGraph
+  - local: unit2/langgraph/when_to_use_langgraph
+    title: Что такое LangGraph?
+  - local: unit2/langgraph/building_blocks
+    title: Основные элементы LangGraph
+  - local: unit2/langgraph/first_graph
+    title: Строим первый граф на LangGraph
+  - local: unit2/langgraph/document_analysis_agent
+    title: Граф для анализа документов
+  - local: unit2/langgraph/quiz1
+    title: Быстрый тест 1
+  - local: unit2/langgraph/conclusion
+    title: Заключение
 - title: Бонусный раздел 1. Дообучение LLM для вызова функций
   sections:
   - local: bonus-unit1/introduction

@@ -1,0 +1,56 @@
+# Знакомство с LlamaHub
+
+**LlamaHub — каталог из сотен интеграций, агентов и инструментов для LlamaIndex.**
+
+![LlamaHub](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit2/llama-index/llama-hub.png)
+
+В курсе мы будем использовать разные интеграции. Сначала посмотрим, как их искать в LlamaHub.
+
+Научимся находить и устанавливать зависимости для нужных компонентов.
+
+## Установка
+
+Инструкции по установке компонентов LlamaIndex собраны в **[каталоге LlamaHub](https://llamahub.ai/)**.
+Поначалу каталог может показаться большим, но у **большинства команд установки один и тот же формат**.
+
+```bash
+pip install llama-index-{component-type}-{framework-name}
+```
+
+Установим зависимости для LLM и компонента эмбеддингов с помощью [интеграции с API инференса Hugging Face](https://llamahub.ai/l/llms/llama-index-llms-huggingface-api?from=llms).
+
+```bash
+pip install llama-index-llms-huggingface-api llama-index-embeddings-huggingface
+```
+
+## Использование
+
+После установки можно подключать компоненты. Обратите внимание, что пути импорта соответствуют именам пакетов в командах установки.
+В примере ниже **LLM работает через API инференса Hugging Face**.
+
+```python
+from llama_index.llms.huggingface_api import HuggingFaceInferenceAPI
+import os
+from dotenv import load_dotenv
+
+# Загружаем файл .env
+load_dotenv()
+
+# Читаем HF_TOKEN из переменных окружения
+hf_token = os.getenv("HF_TOKEN")
+
+llm = HuggingFaceInferenceAPI(
+    model_name="Qwen/Qwen2.5-Coder-32B-Instruct",
+    temperature=0.7,
+    max_tokens=100,
+    token=hf_token,
+    provider="auto"
+)
+
+response = llm.complete("Hello, how are you?")
+print(response)
+# I am good, how can I help you today?
+```
+
+Теперь мы умеем находить, устанавливать и подключать нужные интеграции.
+**Разберём компоненты подробнее** и посмотрим, как использовать их для создания агентов.

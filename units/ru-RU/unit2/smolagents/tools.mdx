@@ -1,0 +1,322 @@
+<CourseFloatingBanner
+  classNames="absolute z-10 right-0 top-0"
+  notebooks={[
+    {label: "Google Colab", value: "https://colab.research.google.com/#fileId=https://huggingface.co/agents-course/notebooks/blob/main/unit2/smolagents/tools.ipynb"},
+]}
+askForHelpUrl="http://hf.co/join/discord" />
+
+# Инструменты
+
+Как мы видели в [разделе 1](../../unit1/tools), агенты используют инструменты для выполнения действий. В `smolagents` инструмент — это **функция, которую LLM может вызвать в составе агентной системы**.
+
+Чтобы вызвать инструмент, LLM нужно знать **его интерфейс**. Описание интерфейса включает следующие элементы.
+
+- **Имя** инструмента.
+- **Описание** того, что делает инструмент.
+- **Типы и описания входных данных**, которые принимает инструмент.
+- **Тип результата**, который возвращает инструмент.
+
+Для подготовки вечеринки в поместье Уэйнов Альфреду нужны инструменты для поиска кейтеринга и идей для тематики. Вот как может выглядеть интерфейс простого инструмента поиска.
+
+- **Имя** — `web_search`.
+- **Описание** — выполняет поиск в интернете по заданному запросу.
+- **Вход** — `query` (строка), текст поискового запроса.
+- **Выход** — строка с результатами поиска.
+
+С помощью этих инструментов Альфред может собрать сведения для организации вечеринки и принимать решения на их основе.
+
+На анимации показано, как обрабатывается вызов инструмента.
+
+![Анимация вызова инструмента агентом](https://huggingface.co/datasets/huggingface/documentation-images/resolve/main/transformers/Agent_ManimCE.gif)
+
+## Способы создания инструментов
+
+В `smolagents` есть два способа определить инструмент.
+1. **Использовать декоратор `@tool`** для простого инструмента на основе функции.
+2. **Создать подкласс `Tool`** для более сложной логики.
+
+### Декоратор `@tool`
+
+Для **простых инструментов** рекомендуется декоратор `@tool`. smolagents автоматически извлекает основные сведения из функции Python. Понятное имя функции и хорошая строка документации помогают LLM правильно вызывать инструмент.
+
+При таком подходе у функции должны быть следующие элементы.
+
+- **Понятное имя**, по которому LLM сможет определить назначение функции.
+- **Аннотации типов аргументов и результата**, чтобы LLM вызывала функцию с подходящими данными.
+- **Подробная строка документации** с разделом `Args:`, в котором описан каждый аргумент. По этим описаниям LLM определяет, какие значения передавать.
+
+#### Создаём инструмент для поиска кейтеринга с лучшими оценками
+
+<img src="https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit2/smolagents/alfred-catering.jpg" alt="Кейтеринг для вечеринки Альфреда"/>
+
+> [!TIP]
+> Код из этой главы можно запустить в Google Colab в <a href="https://huggingface.co/agents-course/notebooks/blob/main/unit2/smolagents/tools.ipynb" target="_blank">этом блокноте</a>.
+
+Допустим, Альфред уже составил меню. Теперь ему нужна помощь с приготовлением еды для большого числа гостей. Он хочет нанять кейтеринговую компанию и ищет варианты с лучшими оценками в своём районе.
+
+Вот как Альфред может решить эту задачу с помощью декоратора `@tool`.
+
+```python
+from smolagents import CodeAgent, InferenceClientModel, tool
+
+# Предположим, эта функция находит кейтеринговые компании с лучшими оценками.
+@tool
+def catering_service_tool(query: str) -> str:
+    """
+    This tool returns the highest-rated catering service in Gotham City.
+
+    Args:
+        query: A search term for finding catering services.
+    """
+    # Пример списка кейтеринговых компаний и их оценок
+    services = {
+        "Gotham Catering Co.": 4.9,
+        "Wayne Manor Catering": 4.8,
+        "Gotham City Events": 4.7,
+    }
+
+    # Находим компанию с самой высокой оценкой, имитируя фильтрацию по запросу
+    best_service = max(services, key=services.get)
+
+    return best_service
+
+
+agent = CodeAgent(tools=[catering_service_tool], model=InferenceClientModel())
+
+# Запускаем агента для поиска лучшей кейтеринговой компании
+result = agent.run(
+    "Can you give me the name of the highest-rated catering service in Gotham City?"
+)
+
+print(result)   # Результат: Gotham Catering Co.
+```
+
+### Определяем инструмент как класс Python
+
+В этом случае мы создаём подкласс [`Tool`](https://huggingface.co/docs/smolagents/v1.8.1/en/reference/tools#smolagents.Tool). Для сложного инструмента можно написать класс. Он оборачивает функцию и добавляет метаданные, по которым LLM определяет, как её использовать. В классе задаются следующие поля и методы.
+
+- `name` — имя инструмента.
+- `description` — описание, которое попадает в системный промпт агента.
+- `inputs` — словарь с ключами `type` и `description`, описывающий входные данные для интерпретатора Python.
+- `output_type` — ожидаемый тип результата.
+- `forward` — метод, в котором реализована логика работы инструмента.
+
+Ниже создадим инструмент на основе `Tool` и подключим его к `CodeAgent`.
+
+#### Создаём инструмент для поиска идей для супергеройской вечеринки
+
+Альфред устраивает **вечеринку в стиле супергероев** в поместье. Он хочет придумать необычную тему, чтобы удивить гостей.
+
+Для этого он может использовать агента, который предлагает идеи по заданной категории. Из них Альфред выберет подходящую тему.
+
+```python
+from smolagents import Tool, CodeAgent, InferenceClientModel
+
+class SuperheroPartyThemeTool(Tool):
+    name = "superhero_party_theme_generator"
+    description = """
+    This tool suggests creative superhero-themed party ideas based on a category.
+    It returns a unique party theme idea."""
+
+    inputs = {
+        "category": {
+            "type": "string",
+            "description": "The type of superhero party (e.g., 'classic heroes', 'villain masquerade', 'futuristic Gotham').",
+        }
+    }
+
+    output_type = "string"
+
+    def forward(self, category: str):
+        themes = {
+            "classic heroes": "Justice League Gala: Guests come dressed as their favorite DC heroes with themed cocktails like 'The Kryptonite Punch'.",
+            "villain masquerade": "Gotham Rogues' Ball: A mysterious masquerade where guests dress as classic Batman villains.",
+            "futuristic Gotham": "Neo-Gotham Night: A cyberpunk-style party inspired by Batman Beyond, with neon decorations and futuristic gadgets."
+        }
+
+        return themes.get(category.lower(), "Themed party idea not found. Try 'classic heroes', 'villain masquerade', or 'futuristic Gotham'.")
+
+# Создаём экземпляр инструмента
+party_theme_tool = SuperheroPartyThemeTool()
+agent = CodeAgent(tools=[party_theme_tool], model=InferenceClientModel())
+
+# Запускаем агента, чтобы он предложил тему вечеринки
+result = agent.run(
+    "What would be a good superhero party idea for a 'villain masquerade' theme?"
+)
+
+print(result)  # Результат: "Gotham Rogues' Ball: A mysterious masquerade where guests dress as classic Batman villains."
+```
+
+С этим инструментом Альфред сможет устроить супергеройскую вечеринку, которую гости надолго запомнят! 🦸‍♂️🦸‍♀️
+
+## Стандартный набор инструментов
+
+В `smolagents` есть готовые инструменты, которые можно сразу подключить к агенту. В [стандартный набор](https://huggingface.co/docs/smolagents/guided_tour?build-a-tool=Decorate+a+function+with+%40tool#default-toolbox) входят
+
+- **PythonInterpreterTool**
+- **FinalAnswerTool**
+- **UserInputTool**
+- **DuckDuckGoSearchTool**
+- **GoogleSearchTool**
+- **VisitWebpageTool**
+
+Для подготовки вечеринки в поместье Уэйнов Альфред может использовать несколько инструментов.
+
+- С помощью `DuckDuckGoSearchTool` он найдёт идеи для супергеройской вечеринки.
+
+- С помощью `GoogleSearchTool` найдёт кейтеринговые компании Готэма с лучшими оценками.
+
+- С помощью `PythonInterpreterTool` выполнит расчёты для рассадки гостей.
+
+- С помощью `FinalAnswerTool` соберёт все результаты в единый план.
+
+С этими инструментами Альфред сможет подготовить вечеринку и учесть все детали. 🦇💡
+
+## Публикация и импорт инструментов
+
+В **smolagents** можно публиковать свои инструменты на Hub и подключать инструменты сообщества. **Пространства Hugging Face** и **инструменты LangChain** тоже можно подключить к агенту. Это даёт Альфреду больше возможностей для подготовки вечеринки в поместье Уэйнов. 🎭
+
+С помощью таких интеграций Альфред может подобрать освещение и музыку или организовать работу с лучшими кейтеринговыми компаниями Готэма.
+
+Посмотрим на несколько примеров такой подготовки.
+
+### Публикуем инструмент на Hub
+
+Чтобы поделиться инструментом, загрузите его в свой аккаунт Hugging Face методом `push_to_hub()`.
+
+Например, Альфред может опубликовать `party_theme_tool`, чтобы другие тоже могли найти подходящий кейтеринг в Готэме.
+
+```python
+party_theme_tool.push_to_hub("{your_username}/party_theme_tool", token="<YOUR_HUGGINGFACEHUB_API_TOKEN>")
+```
+
+### Импортируем инструмент с Hub
+
+Инструменты других пользователей можно загружать функцией `load_tool()`. Допустим, Альфред хочет сгенерировать изображение для анонса вечеринки. Он может взять готовый инструмент сообщества.
+
+```python
+from smolagents import load_tool, CodeAgent, InferenceClientModel
+
+image_generation_tool = load_tool(
+    "m-ric/text-to-image",
+    trust_remote_code=True
+)
+
+agent = CodeAgent(
+    tools=[image_generation_tool],
+    model=InferenceClientModel()
+)
+
+agent.run("Generate an image of a luxurious superhero-themed party at Wayne Manor with made-up superheros.")
+```
+
+### Подключаем пространство Hugging Face как инструмент
+
+Пространство Hugging Face можно подключить как инструмент с помощью `Tool.from_space()`. Так агент получает доступ к тысячам пространств сообщества для разных задач, от генерации изображений до анализа данных.
+
+Инструмент обращается к серверной части пространства Gradio через `gradio_client`. Если этот пакет ещё не установлен, установите его командой `pip`.
+
+Для изображения к анонсу вечеринки Альфред может воспользоваться уже существующим пространством Hugging Face. Настроим подключение.
+
+```python
+from smolagents import CodeAgent, InferenceClientModel, Tool
+
+image_generation_tool = Tool.from_space(
+    "black-forest-labs/FLUX.1-schnell",
+    name="image_generator",
+    description="Generate an image from a prompt"
+)
+
+model = InferenceClientModel("Qwen/Qwen2.5-Coder-32B-Instruct")
+
+agent = CodeAgent(tools=[image_generation_tool], model=model)
+
+agent.run(
+    "Improve this prompt, then generate an image of it.",
+    additional_args={'user_prompt': 'A grand superhero-themed party at Wayne Manor, with Alfred overseeing a luxurious gala'}
+)
+```
+
+### Импортируем инструмент LangChain
+
+
+Фреймворк `LangChain` мы рассмотрим позже. Его инструменты уже сейчас можно использовать в рабочих процессах smolagents.
+
+Инструменты LangChain загружаются методом `Tool.from_langchain()`. Альфред готовит супергеройскую вечеринку в поместье Уэйнов, пока хозяева в отъезде. Он воспользуется инструментом LangChain, чтобы найти идеи для развлечений.
+
+С `Tool.from_langchain()` Альфред добавит расширенный поиск к агенту на smolagents и сможет находить идеи и услуги несколькими командами.
+
+Настроим инструмент по шагам.
+
+Сначала установим интеграцию `langchain` для `smolagents`.
+
+```bash
+pip install -U langchain-community
+```
+
+После установки интеграции LangChain укажите ключ SerpAPI.
+Ключ нужен для инструментов поиска, таких как `SerpAPITool`.
+
+```python
+os.environ['SERPAPI_API_KEY'] = '...'
+```
+
+Создать ключ SerpAPI можно [здесь](https://serpapi.com/).
+
+```python
+from langchain.agents import load_tools
+from smolagents import CodeAgent, InferenceClientModel, Tool
+
+search_tool = Tool.from_langchain(load_tools(["serpapi"])[0])
+
+agent = CodeAgent(tools=[search_tool], model=model)
+
+agent.run("Search for luxury entertainment ideas for a superhero-themed event, such as live performances and interactive experiences.")
+```
+
+### Импортируем набор инструментов с MCP-сервера
+
+`smolagents` также позволяет подключать инструменты с сотен MCP-серверов, перечисленных на [glama.ai](https://glama.ai/mcp/servers) и [smithery.ai](https://smithery.ai). Подробнее о MCP рассказываем в [бесплатном курсе по MCP](https://huggingface.co/learn/mcp-course/).
+
+<details>
+<summary>Установите клиент MCP</summary>
+
+Сначала установим интеграцию `mcp` для `smolagents`.
+
+```bash
+pip install "smolagents[mcp]"
+```
+</details>
+
+Инструменты MCP-сервера можно загрузить в объект ToolCollection следующим образом.
+
+```python
+import os
+from smolagents import ToolCollection, CodeAgent
+from mcp import StdioServerParameters
+from smolagents import InferenceClientModel
+
+
+model = InferenceClientModel("Qwen/Qwen2.5-Coder-32B-Instruct")
+
+
+server_parameters = StdioServerParameters(
+    command="uvx",
+    args=["--quiet", "pubmedmcp@0.1.3"],
+    env={"UV_PYTHON": "3.12", **os.environ},
+)
+
+with ToolCollection.from_mcp(server_parameters, trust_remote_code=True) as tool_collection:
+    agent = CodeAgent(tools=[*tool_collection.tools], model=model, add_base_tools=True)
+    agent.run("Please find a remedy for hangover.")
+```
+
+С таким инструментом Альфред быстро найдёт развлечения для гостей из высшего общества Готэма и подберёт программу для супергеройской вечеринки в поместье Уэйнов. 🎉
+
+## Материалы
+
+- [Руководство по инструментам](https://huggingface.co/docs/smolagents/tutorials/tools) — как работать с инструментами.
+- [Документация по инструментам](https://huggingface.co/docs/smolagents/v1.8.1/en/reference/tools) — подробная справка.
+- [Пошаговое руководство по инструментам](https://huggingface.co/docs/smolagents/v1.8.1/en/guided_tour#tools) — как создавать и подключать инструменты.
+- [Создание эффективных агентов](https://huggingface.co/docs/smolagents/tutorials/building_good_agents) — практики разработки надёжных и производительных агентов с пользовательскими функциями.

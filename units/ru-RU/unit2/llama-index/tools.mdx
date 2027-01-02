@@ -1,0 +1,142 @@
+# Работа с инструментами в LlamaIndex
+
+**От чёткого описания инструментов зависит качество работы агента.** Как мы обсуждали в [разделе 1](../../unit1/tools), LLM легче пользоваться инструментами с понятным интерфейсом.
+Это похоже на API для разработчиков. Чем понятнее, как работает инструмент, тем проще использовать его возможности.
+
+В LlamaIndex есть **четыре основных типа инструментов**.
+
+![Типы инструментов](https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit2/llama-index/tools.png)
+
+1. `FunctionTool` превращает любую функцию Python в инструмент для агента. Описание интерфейса извлекается из функции автоматически.
+2. `QueryEngineTool` даёт агенту доступ к движку запросов. Поскольку сами агенты могут выступать движками запросов, их тоже можно подключать как инструменты.
+3. **Наборы инструментов** (ToolSpec) объединяют инструменты сообщества, в том числе для конкретных сервисов, например Gmail.
+4. **Вспомогательные инструменты** помогают обрабатывать большие объёмы данных, возвращаемых другими инструментами.
+
+Разберём каждый тип подробнее.
+
+## Создаём FunctionTool
+
+> [!TIP]
+> Код из этой главы можно запустить в Google Colab в <a href="https://huggingface.co/agents-course/notebooks/blob/main/unit2/llama-index/tools.ipynb" target="_blank">этом блокноте</a>.
+
+FunctionTool оборачивает функцию Python и делает её доступной агенту.
+Можно передать синхронную или асинхронную функцию и при необходимости указать параметры `name` и `description`.
+Имя и описание особенно важны. По ним агент определяет, когда и как нужно вызвать инструмент.
+Создадим FunctionTool и вызовем его.
+
+```python
+from llama_index.core.tools import FunctionTool
+
+def get_weather(location: str) -> str:
+    """Useful for getting the weather for a given location."""
+    print(f"Getting weather for {location}")
+    return f"The weather in {location} is sunny"
+
+tool = FunctionTool.from_defaults(
+    get_weather,
+    name="my_weather_tool",
+    description="Useful for getting the weather for a given location.",
+)
+tool.call("New York")
+```
+
+> [!TIP]
+> Когда агент или LLM использует вызов функций, выбор инструмента и аргументов во многом зависит от его имени, описания назначения и параметров. Подробнее см. <a href="https://docs.llamaindex.ai/en/stable/examples/workflow/function_calling_agent/">руководство по вызову функций</a>.
+
+## Создаём QueryEngineTool
+
+`QueryEngine`, который мы создали в предыдущей главе, можно преобразовать в инструмент с помощью класса `QueryEngineTool`.
+В примере ниже создадим `QueryEngineTool` из `QueryEngine`.
+
+```python
+from llama_index.core import VectorStoreIndex
+from llama_index.core.tools import QueryEngineTool
+from llama_index.llms.huggingface_api import HuggingFaceInferenceAPI
+from llama_index.embeddings.huggingface import HuggingFaceEmbedding
+from llama_index.vector_stores.chroma import ChromaVectorStore
+
+embed_model = HuggingFaceEmbedding("BAAI/bge-small-en-v1.5")
+
+db = chromadb.PersistentClient(path="./alfred_chroma_db")
+chroma_collection = db.get_or_create_collection("alfred")
+vector_store = ChromaVectorStore(chroma_collection=chroma_collection)
+
+index = VectorStoreIndex.from_vector_store(vector_store, embed_model=embed_model)
+
+llm = HuggingFaceInferenceAPI(model_name="Qwen/Qwen2.5-Coder-32B-Instruct")
+query_engine = index.as_query_engine(llm=llm)
+tool = QueryEngineTool.from_defaults(query_engine, name="some useful name", description="some useful description")
+```
+
+## Создаём наборы инструментов ToolSpec
+
+`ToolSpecs` объединяет инструменты, которые могут использоваться вместе.
+Как набор механика содержит инструменты для разных операций при ремонте машины, `ToolSpec` объединяет инструменты для решения связанных задач.
+Например, в `ToolSpec` агента-бухгалтера могут входить инструменты для работы с таблицами, электронной почтой и вычислениями.
+
+<details>
+<summary>Установите набор инструментов Google</summary>
+Как и в <a href="./llama-hub">главе о LlamaHub</a>, установим интеграцию. Для набора инструментов Google выполните следующую команду.
+
+```python
+pip install llama-index-tools-google
+```
+</details>
+
+Теперь загрузим набор и преобразуем его в список инструментов.
+
+```python
+from llama_index.tools.google import GmailToolSpec
+
+tool_spec = GmailToolSpec()
+tool_spec_list = tool_spec.to_tool_list()
+```
+
+Чтобы подробнее изучить каждый инструмент, можно посмотреть его `metadata`.
+
+```python
+[(tool.metadata.name, tool.metadata.description) for tool in tool_spec_list]
+```
+
+### Model Context Protocol (MCP) в LlamaIndex
+
+LlamaIndex поддерживает инструменты MCP через [ToolSpec из каталога LlamaHub](https://llamahub.ai/l/tools/llama-index-tools-mcp?from=).
+Запустите MCP-сервер и подключитесь к нему, как в примере ниже.
+
+Подробнее о MCP рассказываем в [бесплатном курсе по MCP](https://huggingface.co/learn/mcp-course/).
+
+<details>
+<summary>Установите набор инструментов MCP</summary>
+Как и в <a href="./llama-hub">главе о LlamaHub</a>, установим интеграцию. Для набора инструментов MCP выполните следующую команду.
+
+```python
+pip install llama-index-tools-mcp
+```
+</details>
+
+```python
+from llama_index.tools.mcp import BasicMCPClient, McpToolSpec
+
+# Предполагаем, что MCP-сервер запущен на 127.0.0.1:8000. Можно также подключить клиент MCP к своему серверу.
+mcp_client = BasicMCPClient("http://127.0.0.1:8000/sse")
+mcp_tool = McpToolSpec(client=mcp_client)
+
+# Создаём агента
+agent = await get_agent(mcp_tool)
+
+# Создаём контекст агента
+agent_context = Context(agent)
+```
+
+## Вспомогательные инструменты
+
+Прямой вызов API может **вернуть слишком много данных**. Часть из них может быть не нужна для ответа, увеличить расход токенов или не поместиться в контекстное окно LLM.
+Рассмотрим два основных вспомогательных инструмента.
+
+1. `OnDemandToolLoader` превращает любой загрузчик LlamaIndex на основе BaseReader в инструмент для агента. При вызове передаются параметры для метода `load_data` загрузчика и запрос на естественном языке. Инструмент загружает данные, индексирует их, например с помощью векторного хранилища, и выполняет запрос к индексу. Все три шага выполняются за один вызов.
+2. `LoadAndSearchToolSpec` принимает существующий Tool. Вызов метода `to_tool_list` этого набора возвращает два инструмента — для загрузки и для поиска. Первый вызывает исходный инструмент и индексирует его результат, по умолчанию в векторном индексе. Второй принимает строку запроса и обращается к этому индексу.
+
+> [!TIP]
+> Наборы и вспомогательные инструменты можно найти в <a href="https://llamahub.ai/">LlamaHub</a>.
+
+Теперь, когда мы знаем основы работы с агентами и инструментами, разберём, **как создавать настраиваемые рабочие процессы в LlamaIndex**.

@@ -1,0 +1,374 @@
+# Строим первый граф на LangGraph
+
+Теперь применим основные элементы LangGraph на практике и построим рабочий граф. Реализуем систему обработки писем для Альфреда. Ему нужно выполнить четыре действия.
+
+1. Прочитать входящее письмо.
+2. Определить, спам это или обычное письмо.
+3. Подготовить черновик ответа на обычное письмо.
+4. Уведомить мистера Уэйна об обычном письме, выведя сообщение в консоль.
+
+Этот пример показывает, как построить рабочий процесс на LangGraph, где часть решений принимает LLM. Граф обходится без вызовов инструментов и демонстрирует прежде всего возможности самого фреймворка.
+
+> [!TIP]
+> Код из этой главы можно запустить в Google Colab в <a href="https://huggingface.co/agents-course/notebooks/blob/main/unit2/langgraph/mail_sorting.ipynb" target="_blank">этом блокноте</a>.
+
+## Рабочий процесс
+
+Построим следующий рабочий процесс.
+<img src="https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit2/LangGraph/first_graph.png" alt="Первый граф на LangGraph"/>
+
+## Настраиваем окружение
+
+Сначала установим нужные пакеты.
+
+```python
+%pip install langgraph langchain_openai
+```
+
+Затем импортируем нужные модули.
+
+```python
+import os
+from typing import TypedDict, List, Dict, Any, Optional
+from langgraph.graph import StateGraph, START, END
+from langchain_openai import ChatOpenAI
+from langchain_core.messages import HumanMessage
+```
+
+## Шаг 1. Определяем состояние
+
+Определим, какие сведения Альфреду нужно отслеживать при обработке письма.
+
+```python
+class EmailState(TypedDict):
+    # Письмо, которое обрабатываем
+    email: Dict[str, Any]  # Содержит тему, отправителя, текст письма и другие поля
+
+    # Категория письма (запрос, жалоба и т. д.)
+    email_category: Optional[str]
+
+    # Причина, по которой письмо помечено как спам
+    spam_reason: Optional[str]
+
+    # Анализ и решения
+    is_spam: Optional[bool]
+
+    # Формирование ответа
+    email_draft: Optional[str]
+
+    # Метаданные обработки
+    messages: List[Dict[str, Any]]  # Храним историю диалога с LLM для анализа
+```
+
+> 💡 **Совет.** Включите в состояние все данные, которые нужны для обработки, и оставьте за его пределами лишние детали.
+
+## Шаг 2. Определяем узлы
+
+Напишем функции обработки, которые станут узлами графа.
+
+```python
+# Инициализируем LLM
+model = ChatOpenAI(temperature=0)
+
+def read_email(state: EmailState):
+    """Alfred reads and logs the incoming email"""
+    email = state["email"]
+
+    # Здесь можно добавить предварительную обработку
+    print(f"Alfred is processing an email from {email['sender']} with subject: {email['subject']}")
+
+    # Состояние менять не нужно
+    return {}
+
+def classify_email(state: EmailState):
+    """Alfred uses an LLM to determine if the email is spam or legitimate"""
+    email = state["email"]
+
+    # Готовим промпт для LLM
+    prompt = f"""
+    As Alfred the butler, analyze this email and determine if it is spam or legitimate.
+
+    Email:
+    From: {email['sender']}
+    Subject: {email['subject']}
+    Body: {email['body']}
+
+    First, determine if this email is spam. If it is spam, explain why.
+    If it is legitimate, categorize it (inquiry, complaint, thank you, etc.).
+    """
+
+    # Вызываем LLM
+    messages = [HumanMessage(content=prompt)]
+    response = model.invoke(messages)
+
+    # Простой разбор ответа. В продакшене потребуется более надёжный парсер.
+    response_text = response.content.lower()
+    is_spam = "spam" in response_text and "not spam" not in response_text
+
+    # Извлекаем причину, если письмо признано спамом
+    spam_reason = None
+    if is_spam and "reason:" in response_text:
+        spam_reason = response_text.split("reason:")[1].strip()
+
+    # Определяем категорию обычного письма
+    email_category = None
+    if not is_spam:
+        categories = ["inquiry", "complaint", "thank you", "request", "information"]
+        for category in categories:
+            if category in response_text:
+                email_category = category
+                break
+
+    # Обновляем историю сообщений для отслеживания
+    new_messages = state.get("messages", []) + [
+        {"role": "user", "content": prompt},
+        {"role": "assistant", "content": response.content}
+    ]
+
+    # Возвращаем изменения состояния
+    return {
+        "is_spam": is_spam,
+        "spam_reason": spam_reason,
+        "email_category": email_category,
+        "messages": new_messages
+    }
+
+def handle_spam(state: EmailState):
+    """Alfred discards spam email with a note"""
+    print(f"Alfred has marked the email as spam. Reason: {state['spam_reason']}")
+    print("The email has been moved to the spam folder.")
+
+    # Обработка письма завершена
+    return {}
+
+def draft_response(state: EmailState):
+    """Alfred drafts a preliminary response for legitimate emails"""
+    email = state["email"]
+    category = state["email_category"] or "general"
+
+    # Готовим промпт для LLM
+    prompt = f"""
+    As Alfred the butler, draft a polite preliminary response to this email.
+
+    Email:
+    From: {email['sender']}
+    Subject: {email['subject']}
+    Body: {email['body']}
+
+    This email has been categorized as: {category}
+
+    Draft a brief, professional response that Mr. Hugg can review and personalize before sending.
+    """
+
+    # Вызываем LLM
+    messages = [HumanMessage(content=prompt)]
+    response = model.invoke(messages)
+
+    # Обновляем историю сообщений для отслеживания
+    new_messages = state.get("messages", []) + [
+        {"role": "user", "content": prompt},
+        {"role": "assistant", "content": response.content}
+    ]
+
+    # Возвращаем изменения состояния
+    return {
+        "email_draft": response.content,
+        "messages": new_messages
+    }
+
+def notify_mr_hugg(state: EmailState):
+    """Alfred notifies Mr. Hugg about the email and presents the draft response"""
+    email = state["email"]
+
+    print("\n" + "="*50)
+    print(f"Sir, you've received an email from {email['sender']}.")
+    print(f"Subject: {email['subject']}")
+    print(f"Category: {state['email_category']}")
+    print("\nI've prepared a draft response for your review:")
+    print("-"*50)
+    print(state["email_draft"])
+    print("="*50 + "\n")
+
+    # Обработка письма завершена
+    return {}
+```
+
+## Шаг 3. Определяем правила маршрутизации
+
+Нужна функция, которая определит, по какой ветви идти после классификации письма.
+
+```python
+def route_email(state: EmailState) -> str:
+    """Determine the next step based on spam classification"""
+    if state["is_spam"]:
+        return "spam"
+    else:
+        return "legitimate"
+```
+
+> 💡 LangGraph вызывает эту функцию после узла классификации, чтобы выбрать ребро. Возвращаемое значение должно совпасть с одним из ключей в отображении условных переходов.
+
+## Шаг 4. Создаём StateGraph и задаём рёбра
+
+Теперь соединим все части графа.
+
+```python
+# Создаём граф
+email_graph = StateGraph(EmailState)
+
+# Добавляем узлы
+email_graph.add_node("read_email", read_email)
+email_graph.add_node("classify_email", classify_email)
+email_graph.add_node("handle_spam", handle_spam)
+email_graph.add_node("draft_response", draft_response)
+email_graph.add_node("notify_mr_hugg", notify_mr_hugg)
+
+# Задаём первое ребро
+email_graph.add_edge(START, "read_email")
+# Добавляем рёбра, определяющие порядок выполнения
+email_graph.add_edge("read_email", "classify_email")
+
+# Добавляем условное ветвление после classify_email
+email_graph.add_conditional_edges(
+    "classify_email",
+    route_email,
+    {
+        "spam": "handle_spam",
+        "legitimate": "draft_response"
+    }
+)
+
+# Добавляем рёбра к конечному узлу
+email_graph.add_edge("handle_spam", END)
+email_graph.add_edge("draft_response", "notify_mr_hugg")
+email_graph.add_edge("notify_mr_hugg", END)
+
+# Компилируем граф
+compiled_graph = email_graph.compile()
+```
+
+Специальный узел `END` встроен в LangGraph. Он обозначает точку завершения рабочего процесса.
+
+## Шаг 5. Запускаем приложение
+
+Проверим граф на двух письмах — обычном и спаме.
+
+```python
+# Пример обычного письма
+legitimate_email = {
+    "sender": "john.smith@example.com",
+    "subject": "Question about your services",
+    "body": "Dear Mr. Hugg, I was referred to you by a colleague and I'm interested in learning more about your consulting services. Could we schedule a call next week? Best regards, John Smith"
+}
+
+# Пример спама
+spam_email = {
+    "sender": "winner@lottery-intl.com",
+    "subject": "YOU HAVE WON $5,000,000!!!",
+    "body": "CONGRATULATIONS! You have been selected as the winner of our international lottery! To claim your $5,000,000 prize, please send us your bank details and a processing fee of $100."
+}
+
+# Обрабатываем обычное письмо
+print("\nProcessing legitimate email...")
+legitimate_result = compiled_graph.invoke({
+    "email": legitimate_email,
+    "is_spam": None,
+    "spam_reason": None,
+    "email_category": None,
+    "email_draft": None,
+    "messages": []
+})
+
+# Обрабатываем спам
+print("\nProcessing spam email...")
+spam_result = compiled_graph.invoke({
+    "email": spam_email,
+    "is_spam": None,
+    "spam_reason": None,
+    "email_category": None,
+    "email_draft": None,
+    "messages": []
+})
+```
+
+## Шаг 6. Отслеживаем сортировку писем с помощью Langfuse 📡
+
+По мере доработки агента Альфреду всё труднее разбирать ошибки отдельных запусков. Поведение агентов бывает непредсказуемым. Перед развёртыванием в продакшене Альфреду нужно настроить трассировку для мониторинга и анализа.
+
+Для сбора трасс и мониторинга Альфред может использовать инструмент наблюдаемости, например [Langfuse](https://langfuse.com/).
+
+Сначала установим Langfuse через pip.
+```python
+%pip install -q langfuse
+```
+
+Затем установим LangChain через pip. Он нужен для интеграции с Langfuse.
+```python
+%pip install langchain
+```
+
+Добавим ключи API и адрес Langfuse в переменные окружения. Получить учётные данные можно, [зарегистрировавшись в Langfuse Cloud](https://cloud.langfuse.com) или [развернув Langfuse самостоятельно](https://langfuse.com/self-hosting).
+
+```python
+import os
+
+# Получите ключи в настройках проекта: https://cloud.langfuse.com
+os.environ["LANGFUSE_PUBLIC_KEY"] = "pk-lf-..."
+os.environ["LANGFUSE_SECRET_KEY"] = "sk-lf-..."
+os.environ["LANGFUSE_HOST"] = "https://cloud.langfuse.com" # 🇪🇺 Регион ЕС
+# os.environ["LANGFUSE_HOST"] = "https://us.cloud.langfuse.com" # 🇺🇸 Регион США
+```
+
+Настроим [`callback_handler` Langfuse](https://langfuse.com/docs/integrations/langchain/tracing#add-langfuse-to-your-langchain-application) и подключим трассировку. Для этого передадим `langfuse_callback` при запуске графа через `config={"callbacks": [langfuse_handler]}`.
+
+```python
+from langfuse.langchain import CallbackHandler
+
+# Инициализируем CallbackHandler Langfuse для трассировки в LangGraph и LangChain
+langfuse_handler = CallbackHandler()
+
+# Обрабатываем обычное письмо
+legitimate_result = compiled_graph.invoke(
+    input={"email": legitimate_email, "is_spam": None, "spam_reason": None, "email_category": None, "draft_response": None, "messages": []},
+    config={"callbacks": [langfuse_handler]}
+)
+```
+
+Подключение настроено 🔌! Трассы запусков LangGraph теперь записываются в Langfuse. Альфред может изучать предыдущие запуски и на основе этих данных дорабатывать агента для сортировки почты.
+
+![Пример трассы в Langfuse](https://langfuse.com/images/cookbook/huggingface-agent-course/langgraph-trace-legit.png)
+
+_[Публичная ссылка на трассу обработки обычного письма](https://cloud.langfuse.com/project/cloramnkj0002jz088vzn1ja4/traces/f5d6d72e-20af-4357-b232-af44c3728a7b?timestamp=2025-03-17T10%3A13%3A28.413Z&observation=6997ba69-043f-4f77-9445-700a033afba1)_
+
+## Визуализируем граф
+
+LangGraph позволяет визуализировать рабочий процесс, чтобы проще было разбираться в структуре графа и отлаживать его.
+
+```python
+compiled_graph.get_graph().draw_mermaid_png()
+```
+<img src="https://huggingface.co/datasets/agents-course/course-images/resolve/main/en/unit2/LangGraph/mail_flow.png" alt="Граф обработки почты"/>
+
+На диаграмме видно, как соединены узлы и какие возможны условные переходы.
+
+## Что мы построили
+
+Готовый рабочий процесс выполняет четыре действия.
+
+1. Принимает входящее письмо.
+2. Определяет с помощью LLM, спам это или обычное письмо.
+3. Отбрасывает спам.
+4. Для обычного письма готовит черновик ответа и уведомляет мистера Хагга.
+
+Этот пример показывает, как LangGraph позволяет координировать сложные процессы с LLM и явно задавать порядок выполнения.
+
+## Что мы освоили
+
+- **Управление состоянием.** Определили состояние со всеми данными, необходимыми для обработки писем.
+- **Реализация узлов.** Написали функции, которые взаимодействуют с LLM.
+- **Условные переходы.** Настроили ветвление в зависимости от результата классификации письма.
+- **Завершение рабочего процесса.** Использовали узел END, чтобы обозначить точки завершения.
+
+## Что дальше?
+
+В следующей главе разберём более сложные сценарии LangGraph, в том числе участие человека в рабочем процессе и ветвление по нескольким условиям.
